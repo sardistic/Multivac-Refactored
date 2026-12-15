@@ -15,21 +15,22 @@ from services.code_generator import (
 
 class CodeGeneratorOutputTests(unittest.TestCase):
     def test_code_generation_uses_gpt_6_astra(self):
-        self.assertEqual(OPENAI_CHAT_MODEL, "gpt-6.1-sol")
-        self.assertEqual(CODE_MODEL, "gpt-6-astra")
+        self.assertEqual(OPENAI_CHAT_MODEL, "gpt-6.3-astra")
+        self.assertEqual(CODE_MODEL, "gpt-6.3-astra")
 
     def test_chat_roles_keep_distinct_reasoning_tiers(self):
         self.assertEqual(chat_model_for_intent("chat_tiny"), "gpt-6-luna")
         self.assertEqual(chat_model_for_intent("chat_light"), "gpt-6-luna")
         self.assertEqual(chat_model_for_intent("chat_standard"), "gpt-6-luna")
-        self.assertEqual(chat_model_for_intent("chat"), "gpt-6.1-sol")
-        self.assertEqual(chat_model_for_intent("chat_deep"), "gpt-6-astra")
+        self.assertEqual(chat_model_for_intent("chat"), "gpt-6.3-astra")
+        self.assertEqual(chat_model_for_intent("chat_deep"), "gpt-6.3-astra")
 
     def test_gpt_6_reasoning_controls_match_model_capabilities(self):
-        self.assertTrue(is_reasoning_model("gpt-6-astra"))
+        self.assertTrue(is_reasoning_model("gpt-6.3-astra"))
         self.assertEqual(reasoning_kwargs("gpt-6-luna", "none", responses=True), {"reasoning": {"effort": "none"}})
-        self.assertEqual(reasoning_kwargs("gpt-6-astra", "high", responses=True), {"reasoning": {"effort": "high"}})
-        self.assertEqual(reasoning_kwargs("gpt-6.1-sol", "none", responses=True), {})
+        self.assertEqual(reasoning_kwargs("gpt-6.3-astra", "high", responses=True), {"reasoning": {"effort": "high"}})
+        self.assertEqual(reasoning_kwargs("gpt-6.2-sol", "none", responses=True), {})
+        self.assertEqual(reasoning_kwargs("gpt-6.3-astra", "none", responses=True), {})
 
     def test_explicit_fable_directive_selects_claude(self):
         for request in (
@@ -47,7 +48,7 @@ class CodeGeneratorOutputTests(unittest.TestCase):
             select_code_generation_provider("change your code so Claude chat has a timeout"),
             "openai",
         )
-        self.assertEqual(code_generation_model("change your code"), "gpt-6-astra")
+        self.assertEqual(code_generation_model("change your code"), "gpt-6.3-astra")
 
 
 class ProviderAwareCodeGenerationTests(unittest.IsolatedAsyncioTestCase):

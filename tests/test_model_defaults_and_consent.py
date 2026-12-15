@@ -200,7 +200,7 @@ class ProviderRetryFlowTests(unittest.IsolatedAsyncioTestCase):
                 message=message(), prompt="imagine weather New York", ref_msg=None,
                 duration_estimate=1, stream_ok=False, live_status_with_progress=status,
             )
-        self.assertEqual(render.await_args.kwargs["image_model"], "gpt-image-1-mini")
+        self.assertEqual(render.await_args.kwargs["image_model"], "gpt-image-2.6-flare")
         self.assertEqual(render.await_args.kwargs["image_quality"], "low")
         gemini.assert_not_awaited()
         proposal.retry.assert_not_awaited()
@@ -213,14 +213,14 @@ class ProviderRetryFlowTests(unittest.IsolatedAsyncioTestCase):
             stability_generation, "_record_image_usage"
         ) as record:
             image = await stability_generation.generate_gpt_image(
-                "a cat", partial_callback=lambda *args: None, model="gpt-image-1-mini", quality="low",
+                "a cat", partial_callback=lambda *args: None, model="gpt-image-2.6-flare", quality="low",
             )
         self.assertEqual(image.read(), b"image")
         self.assertEqual(generate.await_count, 2)
         for call in generate.await_args_list:
-            self.assertEqual(call.kwargs["model"], "gpt-image-1-mini")
+            self.assertEqual(call.kwargs["model"], "gpt-image-2.6-flare")
             self.assertEqual(call.kwargs["quality"], "low")
-        self.assertEqual(record.call_args.kwargs["model"], "gpt-image-1-mini")
+        self.assertEqual(record.call_args.kwargs["model"], "gpt-image-2.6-flare")
 
     async def test_mini_reference_edit_keeps_input_without_unsupported_fidelity(self):
         result = SimpleNamespace(data=[SimpleNamespace(b64_json=base64.b64encode(b"image").decode())])
@@ -229,10 +229,10 @@ class ProviderRetryFlowTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(stability_generation, "get_openai_image_client", return_value=client), patch.object(
             stability_generation, "_record_image_usage"
         ):
-            await stability_generation.generate_gpt_image("a cat", references=[b"reference"], model="gpt-image-1-mini", quality="low")
+            await stability_generation.generate_gpt_image("a cat", references=[b"reference"], model="gpt-image-2.6-flare", quality="low")
         self.assertEqual(edit.await_args.kwargs["image"][0].read(), b"reference")
         self.assertNotIn("input_fidelity", edit.await_args.kwargs)
-        self.assertEqual(edit.await_args.kwargs["model"], "gpt-image-1-mini")
+        self.assertEqual(edit.await_args.kwargs["model"], "gpt-image-2.6-flare")
 
     async def test_video_decline_never_calls_chat_provider(self):
         context = intent_dispatcher.DispatchContext(

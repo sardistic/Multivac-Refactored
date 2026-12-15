@@ -847,3 +847,22 @@ models receive an instruction to call a required tool because forced tool
 selection is unsupported. GPT Image 2.5 Sunburst, Sora 2, and Veo 3.1 retain
 their specialized roles. Pricing records include the new IDs while old rows
 remain for historical usage and operator overrides.
+
+## 2026-12-12: Set the GPT default to Astra 6.3
+
+GPT-6.3 Astra serves default chat, research, deep chat, code proposals and
+the Quality tier. Balanced uses GPT-6.2 Sol. Reflection planning defaults
+to Sol independently of chat to preserve the background budget, with
+REFLECTION_PLAN_MODEL still taking precedence. Luna retains its cheaper
+routes. Both new models use Responses for tools and omit unsupported
+reasoning effort `none`. Historical prices remain available.
+New rates follow [OpenAI standard pricing](https://developers.openai.com/api/docs/pricing).
+
+## 2026-12-14: Replace retired GPT Image Mini
+
+OpenAI rejected Mini and the account model list confirms Flare and Sunburst
+2.6 are available. The picker and Economy edits use Flare in place of Mini.
+Timeout remains low quality at 1024×1024 without partial previews. General
+Sunburst routes use 2.6. The fixed character product retains its separate
+2.5 configuration. Both 2.6 models use variable output token pricing.
+See the [image guide](https://developers.openai.com/api/docs/guides/image-generation).

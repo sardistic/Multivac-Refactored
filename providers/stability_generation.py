@@ -27,8 +27,8 @@ logger = logging.getLogger("stability_utils")
 _REPLY_PROMPT_MAX_CHARS = 1800
 
 # Friendly, user-facing model labels shown in the live status / ✅ line.
-OPENAI_IMAGE_MODEL = "gpt-image-2.5-sunburst"
-IMG_MODEL_OPENAI = "GPT Image 2.5 Sunburst"
+OPENAI_IMAGE_MODEL = "gpt-image-2.6-sunburst"
+IMG_MODEL_OPENAI = "GPT Image 2.6 Sunburst"
 IMG_MODEL_GEMINI = "Gemini 3 Pro Image"
 IMG_MODEL_STABILITY = "Stable Diffusion 1.5"
 

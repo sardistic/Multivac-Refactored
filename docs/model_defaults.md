@@ -12,6 +12,9 @@ and survive bot restarts. Command responses are private. Workloads are chat,
 research, deep chat, vision analysis, image generation, image editing, and video.
 Research and reverse-image tools remain available when changing text tiers.
 
+Auto uses GPT-6.3 Astra for ordinary chat, research, and deep chat by default.
+Tiny, light, and standard chat routes retain GPT-6 Luna.
+
 The command also provides workload/tier dropdowns. **Apps → Model defaults**
 opens the same controls. Text invocation supports `@MultiVAC model defaults
 image economy`; that reply is visible in its channel. Server defaults fill in
@@ -20,14 +23,12 @@ choices. See [app actions and server controls](app_actions.md).
 
 | Tier | Text and vision | Image picker highlight / edit default | Video preselection |
 | --- | --- | --- | --- |
-| Auto | Server default, then workload default | Server default, then Mini low highlight / existing edit route | Server default, then existing default |
-| Economy | GPT-6 Luna | GPT Image Mini, low quality | Veo 3.1 Fast, 4 seconds |
-| Balanced | GPT-6.1 Sol | GPT Image 2.5 Sunburst, medium quality | Veo 3.1 Fast, 8 seconds |
-| Quality | GPT-6 Astra | GPT Image 2.5 Sunburst, high quality | Veo 3.1, 8 seconds |
+| Auto | Server default, then workload default | Server default, then Flare low highlight / existing edit route | Server default, then existing default |
+| Economy | GPT-6 Luna | GPT Image 2.6 Flare, low quality | Veo 3.1 Fast, 4 seconds |
+| Balanced | GPT-6.2 Sol | GPT Image 2.6 Sunburst, medium quality | Veo 3.1 Fast, 8 seconds |
+| Quality | GPT-6.3 Astra | GPT Image 2.6 Sunburst, high quality | Veo 3.1, 8 seconds |
 
-Economy trades quality and capability for lower provider costs. OpenAI describes
-[GPT Image Mini](https://developers.openai.com/api/docs/models/gpt-image-1-mini)
-as its cost-efficient image model; see the
+See the
 [provider pricing](https://developers.openai.com/api/docs/pricing) for current
 rates. These choices do not set a fixed per-request price or change subscription
 benefits, personal/guild limits, or provider capacity. Explicit Gemini and Claude
@@ -38,13 +39,13 @@ saved OpenAI tier retain that model and quality. An empty Economy chat response
 does not silently upgrade to the bot's more expensive chat default.
 
 Image generation in chat, `/generate_image`, Apps forms, and `imagine weather`
-offers a requester-only menu before rendering. OpenAI Mini and Sunburst offer
+offers a requester-only menu before rendering. OpenAI Flare and Sunburst offer
 low/medium/high quality at 1024×1024, 1536×1024, or 1024×1536. Gemini 3 Pro Image
 offers 2K/4K at square, landscape (16:9), or portrait (9:16), using its native
 standard quality. Only configured providers and server-permitted settings appear.
 The saved image tier highlights an available square choice; it does not start
 generation. Choosing any menu option starts that configuration immediately.
-**After a fixed 30 seconds without a choice, use Mini low at 1024×1024**,
+**After a fixed 30 seconds without a choice, use Flare low at 1024×1024**,
 even when a more expensive tier is highlighted. Cancel sends no image request.
 If OpenAI is unavailable, timeout cancels rather than selecting another API.
 Recheck availability, server maximum and channel access before submission.
@@ -52,15 +53,14 @@ Failed selected generations do not switch providers; start a new priced request.
 Image edits retain their existing defaults and retry confirmation.
 
 The menu labels API output estimates in USD, with prompt/reference inputs extra.
-Mini output estimates range from $0.005 (low square) to $0.052 (high rectangle).
-Sunburst is explicitly variable at $0.030 per 1K output tokens, rather than
-claiming an unverified per-image total. Gemini output estimates are $0.134 for
+Flare and Sunburst cost $0.030 per 1K output tokens. The total varies by image.
+Gemini output estimates are $0.134 for
 2K and $0.24 for 4K; its existing cost overrides affect both menu and ledger.
 Prices were checked against the official
 [OpenAI image guide](https://developers.openai.com/api/docs/guides/image-generation),
 [OpenAI pricing](https://developers.openai.com/api/docs/pricing), and
 [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-3-pro-image)
-on October 18, 2026. The fixed $0.99 character product retains its own settings.
+on October 18, 2026. OpenAI rates were rechecked December 14, 2026. The fixed $0.99 character product retains its own settings.
 
 Video defaults only preselect a configuration: users still
 choose in the existing cost confirmation screen before any generation starts.

@@ -13,7 +13,7 @@ message, then open **Apps**:
   profile actions start with a blank description. Submitting opens a priced
   API/quality/size picker shared with `/generate_image` and chat image requests.
   Choosing an option starts generation. After 30 seconds without a selection,
-  it uses OpenAI GPT Image Mini, low quality, 1024×1024 (about $0.005 output
+  it uses OpenAI GPT Image 2.6 Flare, low quality, 1024×1024 ($0.030 per 1K output tokens
   plus inputs), regardless of the saved tier highlighted in the menu. Cancel
   sends no image request. Only the requester can choose or cancel;
   merely opening it does not call the image provider.
@@ -119,7 +119,7 @@ maximums restrict explicit external providers and provider retries for that
 workload, preserving the maximum even if the requester approves a fallback.
 Internal classification, verification, safety, and support-tool models remain
 operator controlled. Image options above the maximum are removed and checked
-again before submission. Economy permits Mini low; Balanced adds Mini medium
+again before submission. Economy permits Flare low; Balanced adds Flare medium
 and Sunburst low/medium. Quality/Auto allow all configured choices, including
 Gemini. Video options above the maximum are removed and the
 configuration is checked again after confirmation. The fixed paid product is

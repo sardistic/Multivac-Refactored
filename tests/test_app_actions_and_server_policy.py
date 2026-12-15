@@ -64,7 +64,7 @@ class GuildPolicyTests(unittest.IsolatedAsyncioTestCase):
         server_policy.update_policy(40, workload='image', tier='economy', max_tier='balanced', throttle_percent=50)
         with server_policy.server_scope(40):
             self.assertEqual(model_preferences.image_choice(7).quality, 'medium')
-            self.assertEqual(model_preferences.image_choice(8).model, 'gpt-image-1-mini')
+            self.assertEqual(model_preferences.image_choice(8).model, 'gpt-image-2.6-flare')
         with server_policy.server_scope(41):
             self.assertEqual(model_preferences.image_choice(7).quality, 'high')
         self.assertEqual(model_preferences.get_preferences(7), {'image':'quality'})
@@ -84,9 +84,9 @@ class GuildPolicyTests(unittest.IsolatedAsyncioTestCase):
         with server_policy.server_scope(40):
             tier=model_preferences.preference_tier(7,'chat')
             self.assertEqual(model_preferences.text_model_for_tier(tier,'gpt-6-luna',user_id=7),'gpt-6-luna')
-            self.assertEqual(model_preferences.text_model_for_tier(tier,'gpt-6-astra',user_id=7),'gpt-6.1-sol')
+            self.assertEqual(model_preferences.text_model_for_tier(tier,'gpt-6.3-astra',user_id=7),'gpt-6.2-sol')
             model_preferences.set_preferences(7,'chat','quality')
-            self.assertEqual(model_preferences.text_model_for_tier(tier,'gpt-6-luna',user_id=7),'gpt-6.1-sol')
+            self.assertEqual(model_preferences.text_model_for_tier(tier,'gpt-6-luna',user_id=7),'gpt-6.2-sol')
 
     async def test_invalid_server_changes_cannot_raise_limits_or_partially_apply(self):
         for value in (0,101,-1,1.5,True):
@@ -299,10 +299,10 @@ class GuildPolicyTests(unittest.IsolatedAsyncioTestCase):
         model_preferences.set_preferences(7,'image','quality')
         server_policy.update_policy(40,workload='image',max_tier='balanced')
         server_policy.note_activity(40,5)
-        choice = next(c for c in IMAGE_CONFIGS if c.model == 'gpt-image-2.5-sunburst' and c.quality == 'medium' and c.size == '1024x1024')
+        choice = next(c for c in IMAGE_CONFIGS if c.model == 'gpt-image-2.6-sunburst' and c.quality == 'medium' and c.size == '1024x1024')
         with patch.object(app_actions, 'choose_image_config', AsyncMock(return_value=choice)), patch.object(stability_generation,'handle_image_generation',new=AsyncMock(return_value=png())) as generate:
             item=request();await app_actions.AppActionsCog(self.bot).generate(item,'a cat')
-            self.assertEqual(generate.await_args.kwargs['image_model'],'gpt-image-2.5-sunburst')
+            self.assertEqual(generate.await_args.kwargs['image_model'],'gpt-image-2.6-sunburst')
             self.assertEqual(generate.await_args.kwargs['image_quality'],'medium')
             self.assertTrue(item.followup.send.await_args.kwargs['ephemeral'])
 

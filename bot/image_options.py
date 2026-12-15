@@ -82,15 +82,15 @@ async def choose_image_config(user_id, send, *, guild_id=None):
             preferred = next((c for c in configs if c.model == saved.model and c.quality == saved.quality and c.size == "1024x1024"), preferred)
     default_available = DEFAULT_IMAGE_CONFIG in configs
     timeout_text = (
-        "After 30 seconds without a choice: **OpenAI GPT Image Mini · low · 1024×1024 · ~$0.005 output**."
+        "After 30 seconds without a choice: **OpenAI GPT Image 2.6 Flare · low · 1024×1024 · $0.030/1K output tokens**."
         if default_available else "The OpenAI default is unavailable. Choose within 30 seconds or this request will cancel."
     )
     text = (
         "**Choose image settings**\n"
         "Select an API, quality and size below to start, or cancel.\n"
-        "Your saved image tier is highlighted where available; the timeout always uses Mini.\n"
+        "Your saved image tier is highlighted where available; the timeout always uses Flare.\n"
         "Prices are estimated API output costs in USD; prompt/reference input costs are additional.\n"
-        "Mini: ~$0.005–$0.052. Sunburst: variable, $0.030 per 1K output tokens.\n"
+        "Flare and Sunburst have variable costs at $0.030 per 1K output tokens.\n"
         "Gemini: 2K/4K output estimates are shown in the menu.\n" + timeout_text
     )
     view = ImageOptionsView(user_id, configs, preferred)

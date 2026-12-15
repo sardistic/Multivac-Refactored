@@ -234,16 +234,16 @@ class ServerEffectTests(unittest.IsolatedAsyncioTestCase):
         response = SimpleNamespace(data=[SimpleNamespace(b64_json=base64.b64encode(b'image').decode())],usage=None)
         client = SimpleNamespace(images=SimpleNamespace(generate=AsyncMock(return_value=response),edit=AsyncMock(return_value=response)))
         with patch.object(stability_generation,'get_openai_image_client',return_value=client):
-            await stability_generation.generate_gpt_image('a cat with transparent background',model='gpt-image-1-mini',quality='low')
+            await stability_generation.generate_gpt_image('a cat with transparent background',model='gpt-image-2.6-flare',quality='low')
             call = client.images.generate.await_args.kwargs
             self.assertIn(STYLE_MARKER,call['prompt'])
             self.assertIn('a cat',call['prompt'])
-            self.assertEqual((call['model'],call['quality'],call['background']),('gpt-image-1-mini','low','transparent'))
-            await stability_generation.generate_gpt_image('a cat',references=[b'reference'],model='gpt-image-2.5-sunburst',quality='low',size='1024x1024')
+            self.assertEqual((call['model'],call['quality'],call['background']),('gpt-image-2.6-flare','low','transparent'))
+            await stability_generation.generate_gpt_image('a cat',references=[b'reference'],model='gpt-image-2.6-sunburst',quality='low',size='1024x1024')
             call = client.images.edit.await_args.kwargs
             self.assertIn(STYLE_MARKER,call['prompt'])
             self.assertEqual(call['image'][0].getvalue(),b'reference')
-            self.assertEqual((call['model'],call['quality'],call['size']),('gpt-image-2.5-sunburst','low','1024x1024'))
+            self.assertEqual((call['model'],call['quality'],call['size']),('gpt-image-2.6-sunburst','low','1024x1024'))
 
     async def test_async_contexts_do_not_leak_server_effect(self):
         await self.activate()

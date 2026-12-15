@@ -17,7 +17,7 @@ def interaction(user_id=7):
         send_message=AsyncMock(), defer=AsyncMock()))
 
 
-def config_for(model="gpt-image-1-mini", quality="low", size="1024x1024", aspect="1:1"):
+def config_for(model="gpt-image-2.6-flare", quality="low", size="1024x1024", aspect="1:1"):
     return next(c for c in catalog.IMAGE_CONFIGS if (c.model, c.quality, c.size, c.aspect) == (model, quality, size, aspect))
 
 
@@ -55,15 +55,15 @@ class ImageOptionsTests(unittest.IsolatedAsyncioTestCase):
             self.assertLessEqual(len(option.label), 100)
             self.assertLessEqual(len(option.value), 100)
             self.assertIn("$", option.label)
-        self.assertEqual(config_for().cost, 0.005)
-        self.assertEqual(config_for(quality="high", size="1536x1024").cost, 0.052)
-        self.assertIsNone(config_for("gpt-image-2.5-sunburst").cost)
+        self.assertIsNone(config_for().cost)
+        self.assertIn("$0.030/1K", config_for(size="1536x1024").price_label)
+        self.assertIsNone(config_for("gpt-image-2.6-sunburst").cost)
         self.assertEqual(config_for("gemini-3-pro-image", "standard", "4K").cost, 0.24)
         with patch.dict("os.environ", {"GEMINI_IMAGE_COST_4K_USD": "0.30"}):
             self.assertEqual(config_for("gemini-3-pro-image", "standard", "4K").cost, 0.30)
         view.to_components()
 
-    async def test_timeout_uses_only_low_square_mini(self):
+    async def test_timeout_uses_only_low_square_flare(self):
         self.assertEqual(image_options.IMAGE_CHOICE_SECONDS, 30)
         result = await self.pick(timeout=True)
         self.assertEqual(result, catalog.DEFAULT_IMAGE_CONFIG)
@@ -75,7 +75,7 @@ class ImageOptionsTests(unittest.IsolatedAsyncioTestCase):
         model_preferences.set_preferences(7, "image", "quality")
         self.assertEqual(await self.pick(timeout=True), catalog.DEFAULT_IMAGE_CONFIG)
         highlighted = [option.value for option in self.view.select.options if option.default]
-        self.assertEqual(highlighted, [config_for("gpt-image-2.5-sunburst", "high").value])
+        self.assertEqual(highlighted, [config_for("gpt-image-2.6-sunburst", "high").value])
 
     async def test_picked_gemini_configuration_is_returned_immediately(self):
         choice = config_for("gemini-3-pro-image", "standard", "4K", "16:9")
@@ -132,7 +132,7 @@ class ImageOptionsTests(unittest.IsolatedAsyncioTestCase):
         server_policy.update_policy(40, workload="image", max_tier="economy")
         self.assertEqual(await self.pick(timeout=True), catalog.DEFAULT_IMAGE_CONFIG)
         self.assertEqual(len(self.view.allowed), 3)
-        self.assertTrue(all(c.model == "gpt-image-1-mini" and c.quality == "low" for c in self.view.allowed.values()))
+        self.assertTrue(all(c.model == "gpt-image-2.6-flare" and c.quality == "low" for c in self.view.allowed.values()))
         server_policy.update_policy(40, workload="image", max_tier="auto")
         async def change_cap(view):
             view.value = catalog.IMAGE_CONFIGS[-1].value
@@ -142,8 +142,8 @@ class ImageOptionsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_balanced_cap_and_unknown_config(self):
         server_policy.update_policy(40, workload="image", max_tier="balanced")
-        self.assertTrue(server_policy.image_config_allowed(config_for("gpt-image-2.5-sunburst", "medium"), 40))
-        self.assertFalse(server_policy.image_config_allowed(config_for("gpt-image-2.5-sunburst", "high"), 40))
+        self.assertTrue(server_policy.image_config_allowed(config_for("gpt-image-2.6-sunburst", "medium"), 40))
+        self.assertFalse(server_policy.image_config_allowed(config_for("gpt-image-2.6-sunburst", "high"), 40))
         self.assertFalse(server_policy.image_config_allowed(config_for("gemini-3-pro-image", "standard", "2K"), 40))
         self.assertFalse(server_policy.image_config_allowed(catalog.ImageConfig("openai", "unknown", "low", "1024x1024"), 40))
 
@@ -173,6 +173,14 @@ class SelectedImageExecutionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(patch.object(catalog, "available_image_providers", return_value={"openai": True, "gemini": True}))
 
+    async def test_low_landscape_uses_available_flare_model(self):
+        choice = config_for(size="1536x1024")
+        with patch.object(stability_generation, "generate_gpt_image", AsyncMock(return_value=io.BytesIO(b"image"))) as render:
+            await stability_generation.handle_image_generation(None, "a selfie", **choice.provider_kwargs())
+        request = render.await_args.kwargs
+        self.assertEqual((request["model"], request["quality"], request["size"]),
+                         ("gpt-image-2.6-flare", "low", "1536x1024"))
+
     async def test_selected_openai_quality_size_and_references_reach_renderer(self):
         choice = config_for(quality="medium", size="1024x1536")
         with patch.object(stability_generation, "generate_gpt_image", AsyncMock(return_value=io.BytesIO(b"image"))) as render:
@@ -201,7 +209,7 @@ class SelectedImageExecutionTests(unittest.IsolatedAsyncioTestCase):
         gemini.assert_not_called()
 
     async def test_provider_rechecks_policy_after_resolving_references(self):
-        choice = config_for("gpt-image-2.5-sunburst", "high")
+        choice = config_for("gpt-image-2.6-sunburst", "high")
         async def references(**kwargs):
             # A manager lowers the ceiling while attachments are being fetched.
             policy.return_value = False
@@ -218,7 +226,7 @@ class SelectedImageExecutionTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await stability_generation.handle_image_generation(None, "a cat", **choice.provider_kwargs()))
         openai.assert_not_awaited()
 
-    async def test_mini_default_reaches_chat_provider_without_billable_partial_previews(self):
+    async def test_flare_default_reaches_chat_provider_without_billable_partial_previews(self):
         message = SimpleNamespace(author=SimpleNamespace(id=7), guild=None, reply=AsyncMock())
         output_status = SimpleNamespace(edit=AsyncMock())
         async def status(message, **kwargs):

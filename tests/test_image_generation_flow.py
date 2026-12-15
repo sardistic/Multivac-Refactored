@@ -32,7 +32,7 @@ def image_client(**results):
 
 class ImageGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.choice = next(c for c in IMAGE_CONFIGS if c.model == "gpt-image-2.5-sunburst" and c.quality == "high" and c.size == "1024x1024")
+        self.choice = next(c for c in IMAGE_CONFIGS if c.model == "gpt-image-2.6-sunburst" and c.quality == "high" and c.size == "1024x1024")
         self.enterContext(patch.object(image_handler, "choose_image_config", AsyncMock(return_value=self.choice)))
 
     @patch("bot.intent_dispatcher.handle_generate_image_intent", new_callable=AsyncMock)
@@ -82,7 +82,7 @@ class ImageGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_retry_context_replaces_generic_generated_status_text(self, mock_generate_gpt):
         mock_generate_gpt.return_value = "image-bytes"
         reply_msg = SimpleNamespace(
-            content="✅ Image generated (GPT Image 2.5 Sunburst)",
+            content="✅ Image generated (GPT Image 2.6 Sunburst)",
             author=SimpleNamespace(display_name="Multivac"),
         )
 
@@ -107,7 +107,7 @@ class ImageGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
         )
         first_status = SimpleNamespace(
             id=2,
-            content="✅ Image generated (GPT Image 2.5 Sunburst)",
+            content="✅ Image generated (GPT Image 2.6 Sunburst)",
             reference=SimpleNamespace(resolved=original),
         )
         first_retry = SimpleNamespace(
@@ -117,7 +117,7 @@ class ImageGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
         )
         second_status = SimpleNamespace(
             id=4,
-            content="✅ Image generated (GPT Image 2.5 Sunburst)",
+            content="✅ Image generated (GPT Image 2.6 Sunburst)",
             reference=SimpleNamespace(resolved=first_retry),
         )
 
@@ -135,7 +135,7 @@ class ImageGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
         )
         replied_status = SimpleNamespace(
             id=11,
-            content="✅ Image generated (GPT Image 2.5 Sunburst)",
+            content="✅ Image generated (GPT Image 2.6 Sunburst)",
             reference=SimpleNamespace(resolved=original),
         )
         output_status = SimpleNamespace(edit=AsyncMock())
@@ -333,7 +333,7 @@ class AttachedImageAsGenerationReferenceTests(unittest.IsolatedAsyncioTestCase):
 
     @patch("providers.stability_generation.get_openai_image_client")
     async def test_fidelity_parameter_only_sent_to_supported_legacy_models(self, mock_get_client):
-        for model in ('gpt-image-1','gpt-image-1.5','gpt-image-1-mini','gpt-image-2','gpt-image-2.5-sunburst','gpt-image-2.5-flare'):
+        for model in ('gpt-image-1','gpt-image-1.5','gpt-image-1-mini','gpt-image-2.5-sunburst','gpt-image-2.6-flare','gpt-image-2','gpt-image-2.6-sunburst','gpt-image-2.5-flare'):
             with self.subTest(model=model):
                 client=image_client(edit=b'img')
                 mock_get_client.return_value=client
@@ -355,12 +355,12 @@ class AttachedImageAsGenerationReferenceTests(unittest.IsolatedAsyncioTestCase):
         result=client.images.edit.return_value
         client.images.edit.side_effect=[OSError('stream unavailable'),result]
         mock_get_client.return_value=client
-        output=await stability_generation.generate_gpt_image('a character',references=[b'reference'],partial_callback=lambda *args:None,model='gpt-image-2.5-sunburst',quality='low',size='1024x1024')
+        output=await stability_generation.generate_gpt_image('a character',references=[b'reference'],partial_callback=lambda *args:None,model='gpt-image-2.6-sunburst',quality='low',size='1024x1024')
         self.assertEqual(output.read(),b'img')
         self.assertEqual(client.images.edit.await_count,2)
         for request in client.images.edit.await_args_list:
             self.assertNotIn('input_fidelity',request.kwargs)
-            self.assertEqual(request.kwargs['model'],'gpt-image-2.5-sunburst')
+            self.assertEqual(request.kwargs['model'],'gpt-image-2.6-sunburst')
             self.assertEqual(request.kwargs['quality'],'low')
             self.assertEqual(request.kwargs['size'],'1024x1024')
             self.assertEqual(request.kwargs['image'][0].read(),b'reference')

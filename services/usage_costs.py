@@ -160,6 +160,8 @@ def _accumulate_request_totals(tokens: Any, cost: Any) -> None:
 # ----------------------------
 _DEFAULT_PRICING: Dict[str, tuple] = {
     # prefix: (input_per_1m, output_per_1m, cached_input_per_1m, cache_write_per_1m)
+    "gpt-6.3-astra": (8.00, 40.00, 0.40, 10.00),
+    "gpt-6.2-sol": (2.00, 10.00, 0.10, 2.50),
     "gpt-6.1-sol": (2.00, 10.00, 0.10, 2.50),
     "gpt-6-astra": (10.00, 50.00, 1.00, 12.50),
     "gpt-6-luna": (0.10, 0.50, 0.01, 0.125),
@@ -173,7 +175,7 @@ _DEFAULT_PRICING: Dict[str, tuple] = {
     "gpt-5": (1.25, 10.00),
     "gpt-4o": (2.50, 10.00),
     "gpt-4.1": (2.00, 8.00),
-    # GPT Image 2.5 Sunburst/Flare: $5/M text input, $30/M image output.
+    # GPT Image 2.5 and 2.6 Sunburst/Flare: $5/M text input, $30/M image output.
     "gpt-image": (5.00, 30.00),
     "gpt-image-1-mini": (2.00, 8.00),
     "claude-fable-5-1": (10.00, 50.00, 0.25, 12.50),

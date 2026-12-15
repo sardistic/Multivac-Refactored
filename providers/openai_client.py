@@ -4,6 +4,8 @@ import os
 from openai import AsyncOpenAI
 
 from config import (
+    GPT_ASTRA,
+    GPT_SOL,
     OPENAI_API_KEY,
     OPENAI_CASUAL_MODEL,
     OPENAI_CODE_MODEL as _CONFIG_CODE_MODEL,
@@ -55,6 +57,10 @@ def temperature_kwargs(model: str, temperature: float | None) -> dict:
     return {"temperature": temperature}
 
 
+def is_astra_or_sol(model: str) -> bool:
+    return (model or "").lower().startswith((GPT_ASTRA, GPT_SOL, "gpt-6-astra", "gpt-6.1-sol"))
+
+
 def reasoning_kwargs(model: str, effort: str | None, *, responses: bool) -> dict:
     """Return the endpoint-specific reasoning control for supported models."""
     if not effort or not is_reasoning_model(model):
@@ -63,7 +69,7 @@ def reasoning_kwargs(model: str, effort: str | None, *, responses: bool) -> dict
     allowed = {"low", "medium", "high"}
     if (model or "").lower().startswith(("gpt-5.6", "gpt-6")):
         allowed.update({"none", "xhigh", "max"})
-    if (model or "").lower().startswith(("gpt-6-astra", "gpt-6.1-sol")):
+    if is_astra_or_sol(model):
         allowed.discard("none")
     if normalized not in allowed:
         return {}

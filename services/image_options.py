@@ -1,9 +1,9 @@
-"""Allowlisted image configurations and output prices (USD, checked 2026-10-18).
+"""Allowlisted image configurations and output prices (USD, checked 2026-12-14 for OpenAI).
 
 Sources: https://developers.openai.com/api/docs/guides/image-generation
 https://developers.openai.com/api/docs/pricing
 https://ai.google.dev/gemini-api/docs/pricing#gemini-3-pro-image
-Input tokens are additional. Sunburst has no fixed per-image quote.
+Input tokens are additional. OpenAI has no fixed per-image quote.
 """
 
 import os
@@ -29,7 +29,7 @@ class ImageConfig:
 
     @property
     def name(self):
-        return {"gpt-image-1-mini": "GPT Image Mini", "gpt-image-2.5-sunburst": "Sunburst", "gemini-3-pro-image": "Gemini 3 Pro Image"}[self.model]
+        return {"gpt-image-2.6-flare": "GPT Image 2.6 Flare", "gpt-image-2.6-sunburst": "Sunburst", "gemini-3-pro-image": "Gemini 3 Pro Image"}[self.model]
 
     @property
     def label(self):
@@ -40,9 +40,6 @@ class ImageConfig:
     def cost(self):
         if self.provider == "gemini":
             return gemini_output_cost(self.size)
-        if self.model == "gpt-image-1-mini":
-            square, rectangle = {"low": (0.005, 0.006), "medium": (0.011, 0.015), "high": (0.036, 0.052)}[self.quality]
-            return square if self.size == "1024x1024" else rectangle
         return None
 
     @property
@@ -53,7 +50,7 @@ class ImageConfig:
     def tier(self):
         if self.provider == "gemini" or self.quality == "high":
             return "quality"
-        return "economy" if self.model == "gpt-image-1-mini" and self.quality == "low" else "balanced"
+        return "economy" if self.model == "gpt-image-2.6-flare" and self.quality == "low" else "balanced"
 
     def provider_kwargs(self):
         return dict(
@@ -68,7 +65,7 @@ class ImageConfig:
 
 IMAGE_CONFIGS = tuple(
     ImageConfig("openai", model, quality, size)
-    for model in ("gpt-image-1-mini", "gpt-image-2.5-sunburst")
+    for model in ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst")
     for quality in ("low", "medium", "high")
     for size in ("1024x1024", "1536x1024", "1024x1536")
 ) + tuple(

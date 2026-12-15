@@ -182,7 +182,7 @@ class WebResearchToolLoopTests(unittest.IsolatedAsyncioTestCase):
             openai_messages, "_responses_create", create
         ):
             result = await openai_messages.generate_openai_messages_response_with_tools(
-                [{"role": "user", "content": "Tell me about this"}], model="gpt-6-astra"
+                [{"role": "user", "content": "Tell me about this"}], model="gpt-6.3-astra"
             )
         self.assertEqual(result, "answer")
         self.assertEqual(create.await_args.kwargs["tools"][0]["name"], "web_search")

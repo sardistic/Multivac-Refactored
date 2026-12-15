@@ -638,7 +638,7 @@ async def handle_generate_image_intent(
             reply_msg=ref_msg,
             retry_context=retry_context,
             provider_state=provider_state,
-            partial_callback=None if selected.model == "gpt-image-1-mini" else _stash_partial,
+            partial_callback=None if selected.model == "gpt-image-2.6-flare" else _stash_partial,
             reference_urls=reference_urls,
             **selected.provider_kwargs(),
         ),

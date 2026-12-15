@@ -326,6 +326,8 @@ class UsageCostsTests(unittest.TestCase):
         self.assertAlmostEqual(usage_costs.estimate_cost("claude-fable-5", usage), 10.00)
         self.assertAlmostEqual(usage_costs.estimate_cost("gpt-6-luna", usage), 0.10)
         self.assertAlmostEqual(usage_costs.estimate_cost("gpt-6.1-sol", usage), 2.00)
+        self.assertAlmostEqual(usage_costs.estimate_cost("gpt-6.2-sol", usage), 2.00)
+        self.assertAlmostEqual(usage_costs.estimate_cost("gpt-6.3-astra", usage), 8.00)
         self.assertAlmostEqual(usage_costs.estimate_cost("gpt-6-astra", usage), 10.00)
         self.assertAlmostEqual(usage_costs.estimate_cost("claude-fable-5-1", usage), 10.00)
         self.assertAlmostEqual(usage_costs.estimate_cost("claude-sonnet-5-5", usage), 2.00)
@@ -336,6 +338,8 @@ class UsageCostsTests(unittest.TestCase):
         usage = {"prompt_tokens": 1_000_000, "cached_prompt_tokens": 1_000_000, "completion_tokens": 1_000_000}
         self.assertAlmostEqual(usage_costs.estimate_cost("gpt-6-luna", usage), 0.51)
         self.assertAlmostEqual(usage_costs.estimate_cost("gpt-6.1-sol", usage), 10.10)
+        self.assertAlmostEqual(usage_costs.estimate_cost("gpt-6.2-sol", usage), 10.10)
+        self.assertAlmostEqual(usage_costs.estimate_cost("gpt-6.3-astra", usage), 40.40)
         self.assertAlmostEqual(usage_costs.estimate_cost("gpt-6-astra", usage), 51.00)
         self.assertAlmostEqual(usage_costs.estimate_cost("claude-fable-5-1", usage), 50.25)
 

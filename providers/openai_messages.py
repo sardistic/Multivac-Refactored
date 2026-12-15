@@ -12,6 +12,7 @@ from providers.openai_client import (
     OPENAI_CHAT_MODEL,
     USE_RESPONSES,
     get_openai_client,
+    is_astra_or_sol,
     reasoning_kwargs,
     temperature_kwargs,
 )
@@ -915,7 +916,7 @@ async def generate_openai_messages_response_with_tools(
             if force_available
             else chat_tool_choice
         )
-        if USE_RESPONSES or ((model or "").lower().startswith(("gpt-6-astra", "gpt-6.1-sol")) and active_tools):
+        if USE_RESPONSES or (is_astra_or_sol(model) and active_tools):
             norm = _normalize_messages_for_responses(messages_with_instruction)
             response_kwargs = dict(
                 model=model,

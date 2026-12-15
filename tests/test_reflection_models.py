@@ -25,6 +25,12 @@ class ReflectionModelTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.env.stop)
         self.store = ReflectionStore()
 
+    def test_planning_defaults_to_sol_and_respects_override(self):
+        with patch.dict("os.environ", {}, clear=True) as env:
+            self.assertEqual(ReflectionModels(self.store).plan_model, "gpt-6.2-sol")
+            env["REFLECTION_PLAN_MODEL"] = "gpt-6-luna"
+            self.assertEqual(ReflectionModels(self.store).plan_model, "gpt-6-luna")
+
     async def test_extract_uses_flex_structured_output_and_settles_budget(self):
         response = SimpleNamespace(
             model="gpt-5.4-nano",

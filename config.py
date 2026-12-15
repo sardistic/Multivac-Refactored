@@ -64,13 +64,15 @@ def _truthy(s: str | None, default: bool = False) -> bool:
 # --- App/API keys ---
 DISCORD_TOKEN           = get_metadata("DISCORD_TOKEN")
 OPENAI_API_KEY          = get_metadata("OPENAI_API_KEY")
-OPENAI_DEFAULT_MODEL    = get_metadata("OPENAI_DEFAULT_MODEL", "gpt-6.1-sol")
-OPENAI_CODE_MODEL       = get_metadata("OPENAI_CODE_MODEL", "gpt-6-astra")
+GPT_ASTRA = "gpt-6.3-astra"
+GPT_SOL = "gpt-6.2-sol"
+OPENAI_DEFAULT_MODEL    = get_metadata("OPENAI_DEFAULT_MODEL", GPT_ASTRA)
+OPENAI_CODE_MODEL       = get_metadata("OPENAI_CODE_MODEL", GPT_ASTRA)
 # Answer gradient, cheapest sufficient model first.
 OPENAI_TINY_MODEL       = get_metadata("OPENAI_TINY_MODEL", "gpt-6-luna")
 OPENAI_CASUAL_MODEL     = get_metadata("OPENAI_CASUAL_MODEL", "gpt-6-luna")
 OPENAI_STANDARD_MODEL   = get_metadata("OPENAI_STANDARD_MODEL", "gpt-6-luna")
-OPENAI_DEEP_MODEL       = get_metadata("OPENAI_DEEP_MODEL", "gpt-6-astra")
+OPENAI_DEEP_MODEL       = get_metadata("OPENAI_DEEP_MODEL", GPT_ASTRA)
 # Luna is also the cost-oriented one-label router.
 OPENAI_INTENT_MODEL     = get_metadata("OPENAI_INTENT_MODEL", "gpt-6-luna")
 STABILITY_HOST          = get_metadata("STABILITY_HOST")
