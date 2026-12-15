@@ -68,7 +68,9 @@ if no usable themes are supported."""
 def _gemini_prompt(payload, model):
     from providers.gemini_client import get_gemini_client, types
     from providers.gemini_text import _record_gemini_usage
-    result = get_gemini_client().models.generate_content(
+    # The SDK closes its transport when the owning client is collected.
+    client = get_gemini_client()
+    result = client.models.generate_content(
         model=model, contents=payload,
         config=types.GenerateContentConfig(system_instruction=_INSTRUCTIONS,
                                            response_mime_type="application/json"),

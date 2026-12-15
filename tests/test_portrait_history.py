@@ -1,5 +1,6 @@
 import json
 import unittest
+import weakref
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -16,6 +17,21 @@ BRIEF = "Candid portrait beside a telescope under a star map."
 
 
 class PortraitHistoryTests(unittest.IsolatedAsyncioTestCase):
+    def test_gemini_transport_stays_open_during_draft(self):
+        class Client:
+            def __init__(self):
+                owner = weakref.ref(self)
+
+                def generate_content(**kwargs):
+                    if owner() is None:
+                        raise RuntimeError("Client closed before generation")
+                    return SimpleNamespace(text=BRIEF, usage_metadata=None)
+
+                self.models = SimpleNamespace(generate_content=generate_content)
+
+        with patch("providers.gemini_client.get_gemini_client", side_effect=Client):
+            self.assertEqual(portraits._gemini_prompt("test", "gemini-3.8-flash"), BRIEF)
+
     def setUp(self):
         self.message = SimpleNamespace(
             id=100, author=SimpleNamespace(id=7), channel=SimpleNamespace(id=8),
