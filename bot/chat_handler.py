@@ -12,6 +12,7 @@ from providers.gemini_utils import GeminiModerationError, generate_gemini_text
 from providers.openai_client import OPENAI_CHAT_MODEL
 from providers.openai_utils import OpenAIModerationError, generate_openai_messages_response_with_tools
 from services.behavior_registry import invoke_provider
+from services.portrait_history import portrait_prompt, wants_portrait_history
 
 logger = logging.getLogger("discord_bot")
 
@@ -115,8 +116,15 @@ async def handle_chat_intent(
             )
         }
         verifier_requested_research = {"value": request_force_web}
+        tool_trace = []
 
         async def _chat_with_es_window():
+            if wants_portrait_history(raw_prompt):
+                phase["detail"] = "Finding visual themes in your earlier messages here…"
+                brief, error = await invoke_provider(
+                    "portrait.prompt", portrait_prompt, message, raw_prompt, model=selected_model,
+                )
+                return error or brief
             task_instructions = None
             if clarify_hint:
                 task_instructions = [
@@ -151,7 +159,6 @@ async def handle_chat_intent(
                 "is_owner": bool(is_owner),
                 "latest_user_text": raw_prompt,
             }
-            tool_trace = []
 
             if "gemini" in selected_model.lower():
                 status_res = {"text": ""}

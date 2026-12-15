@@ -866,3 +866,13 @@ Timeout remains low quality at 1024×1024 without partial previews. General
 Sunburst routes use 2.6. The fixed character product retains its separate
 2.5 configuration. Both 2.6 models use variable output token pricing.
 See the [image guide](https://developers.openai.com/api/docs/guides/image-generation).
+
+## 2026-12-14: Scope history-based portraits to the requester
+
+Explicit history-based portrait requests use up to 24 earlier messages from
+the requesting account in this channel, even when the subject is mentioned.
+The tool-free drafting step skips general profiles, shared conversation
+windows and cross-channel recall. Image requests draft after picker consent
+with the selected provider. Only the resulting prompt goes to the renderer,
+along with any supplied reference images. Missing context or an unusable
+draft stops the render. A request for a prompt returns text directly.

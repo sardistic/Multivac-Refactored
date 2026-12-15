@@ -124,6 +124,14 @@ class AppActionsCog(commands.Cog, name="AppActions"):
                     await server_policy.require_active_channel(self.bot, guild, getattr(interaction, "channel", None))
                     if not server_policy.image_config_allowed(choice, guild_id):
                         raise PremiumError("These image settings exceed the server's current maximum tier. Start a new request.")
+                    from services.portrait_history import drafting_model, portrait_prompt, wants_portrait_history
+                    if wants_portrait_history(prompt):
+                        prompt, error = await portrait_prompt(
+                            interaction, prompt, model=drafting_model(choice),
+                        )
+                        if error:
+                            raise PremiumError(error)
+                        await server_policy.require_active_channel(self.bot, guild, interaction.channel)
                     from providers.stability_generation import handle_image_generation
                     output = await asyncio.wait_for(handle_image_generation(None, prompt, **choice.provider_kwargs()), timeout=600)
             if output is None:

@@ -20,6 +20,7 @@ from bot.provider_intents import (
 )
 from bot.video_handler import handle_generate_video_intent
 from services.stock_utils import handle_stock_command
+from services.portrait_history import wants_portrait_history
 from services.weather_utils import handle_weather_request
 from services.behavior_registry import dispatch_intent_override, get_runtime_setting
 from services.model_preferences import preference_tier, text_model_for_tier, image_choice
@@ -139,6 +140,13 @@ def resolve_keyword_intent(raw_prompt: str, prompt: str, has_attachments: bool) 
 
     if lowered_prompt.startswith("claude") or lowered_raw.startswith("claude"):
         return "claude_chat"
+
+    if wants_portrait_history(lowered_prompt):
+        # Asking for a prompt to generate a selfie must never start a paid render.
+        if re.search(r"\bprompts?\b", lowered_prompt):
+            return "chat"
+        if re.match(r"^(?:please )?(?:generate|draw|make|create|imagine|paint|render|send)\b", lowered_prompt):
+            return "generate_image"
 
     if is_reverse_image_request(prompt or raw_prompt, has_images=has_attachments):
         return "chat_reverse_image"

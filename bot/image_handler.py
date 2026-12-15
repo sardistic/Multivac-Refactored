@@ -27,6 +27,7 @@ from providers.stability_utils import (
 from services.weather_utils import get_location_details, get_weather_data
 from services.behavior_registry import invoke_provider
 from services.provider_fallback import ProviderFallback
+from services.portrait_history import drafting_model, portrait_prompt, wants_portrait_history
 from services.model_preferences import ImageModelChoice
 from bot.image_options import choose_image_config
 from bot.fallback_consent import confirm_provider_fallback
@@ -589,6 +590,16 @@ async def handle_generate_image_intent(
             await status_msg.edit(content="❌ Failed to generate weather widget.")
         return
 
+    if wants_portrait_history(prompt):
+        prompt, error = await invoke_provider(
+            "portrait.prompt", portrait_prompt, message, prompt,
+            model=drafting_model(selected),
+        )
+        if error:
+            await message.reply(error)
+            return
+        # A replied-to speaker's text is outside the portrait history scope.
+        ref_msg = None
     retry_context = await _build_image_retry_context(ref_msg)
 
     # "imagine this in an art museum" is a generation whose subject is the

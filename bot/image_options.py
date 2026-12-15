@@ -90,6 +90,7 @@ async def choose_image_config(user_id, send, *, guild_id=None):
         "Select an API, quality and size below to start, or cancel.\n"
         "Your saved image tier is highlighted where available; the timeout always uses Flare.\n"
         "Prices are estimated API output costs in USD; prompt/reference input costs are additional.\n"
+        "History-based portraits also use a text call to draft the prompt from your messages here.\n"
         "Flare and Sunburst have variable costs at $0.030 per 1K output tokens.\n"
         "Gemini: 2K/4K output estimates are shown in the menu.\n" + timeout_text
     )
