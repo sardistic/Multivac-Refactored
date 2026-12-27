@@ -21,7 +21,8 @@ class CodeGeneratorOutputTests(unittest.TestCase):
     def test_chat_roles_keep_distinct_reasoning_tiers(self):
         self.assertEqual(chat_model_for_intent("chat_tiny"), "gpt-6-luna")
         self.assertEqual(chat_model_for_intent("chat_light"), "gpt-6-luna")
-        self.assertEqual(chat_model_for_intent("chat_standard"), "gpt-6-luna")
+        self.assertEqual(chat_model_for_intent("chat_standard"), "gpt-6.3-astra")
+        self.assertEqual(chat_model_for_intent("clarify"), "gpt-6.3-astra")
         self.assertEqual(chat_model_for_intent("chat"), "gpt-6.3-astra")
         self.assertEqual(chat_model_for_intent("chat_deep"), "gpt-6.3-astra")
 

@@ -211,6 +211,29 @@ class DraftVerifierChatFlowTests(unittest.IsolatedAsyncioTestCase):
                 verify.assert_not_awaited()
                 self.assertEqual(send.await_args.args[0], result)
 
+    async def test_context_dependent_answers_survive_without_a_context_blind_rewrite(self):
+        for intent, reply in (("chat_construct", True), ("clarify", False), ("chat_tiny", True)):
+            send = AsyncMock()
+            with self.subTest(intent=intent), patch.object(
+                chat_handler, "build_chat_context", return_value=[{"role": "user", "content": "try again"}]
+            ) as context, patch.object(
+                chat_handler, "generate_openai_messages_response_with_tools", AsyncMock(return_value="New version")
+            ), patch.object(chat_handler, "verify_chat_draft", AsyncMock()) as verify, patch.object(
+                chat_handler, "apply_personality_overrides", side_effect=lambda *args, text, **kw: text
+            ):
+                await chat_handler.handle_chat_intent(
+                    message=self._message(), prompt="try again", raw_prompt="try again", user_id=123,
+                    ref_msg=SimpleNamespace(content="Old version") if reply else None,
+                    is_reply_to_bot=reply, image_urls=[], gemini_parts=[],
+                    agent_intent=intent, clarify_hint=intent == "clarify",
+                    duration_estimate=1, stream_ok=False, live_status_with_progress=self._live_status,
+                    send_or_edit_with_truncation=send, moderation_view_factory=Mock(),
+                )
+                self.assertFalse(context.call_args.kwargs["standalone"])
+                self.assertTrue(context.call_args.kwargs["task_instructions"])
+                verify.assert_not_awaited()
+                self.assertEqual(send.await_args.args[0], "New version")
+
     async def test_style_revision_replaces_draft_before_personality_overlay(self):
         generate = AsyncMock(return_value="This answer is much too long.")
         verifier = AsyncMock(

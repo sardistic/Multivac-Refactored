@@ -226,7 +226,7 @@ def chat_model_for_intent(intent: str) -> str:
         "chat_research": OPENAI_CHAT_MODEL,
         "chat_reverse_image": OPENAI_DEEP_MODEL,
         "chat_deep": OPENAI_DEEP_MODEL,
-        "clarify": OPENAI_LIGHT_MODEL,
+        "clarify": OPENAI_STANDARD_MODEL,
     }.get(intent, OPENAI_CHAT_MODEL)
     value = get_runtime_setting(f"intent.model.{intent}", default)
     return value if isinstance(value, str) and value.strip() else default
@@ -243,7 +243,7 @@ def chat_reasoning_for_intent(intent: str) -> str:
         "chat_research": "medium",
         "chat_reverse_image": "high",
         "chat_deep": "high",
-        "clarify": "none",
+        "clarify": "low",
     }.get(intent, "low")
     value = get_runtime_setting(f"intent.reasoning.{intent}", default)
     return value if value in {"none", "low", "medium", "high", "xhigh", "max"} else default
@@ -405,7 +405,13 @@ async def _dispatch_builtin_intent(ctx: DispatchContext) -> bool:
     # A clip only gets watched by the backend that can watch it. OpenAI chat
     # takes images alone, so an attached video routed there reaches the model
     # as nothing at all; Gemini reads it inline from ctx.gemini_parts.
-    chat_model = chat_model_for_intent(ctx.intent)
+    # A short correction can depend on several earlier turns. Upgrade the
+    # draft before applying preferences, without changing tool permissions.
+    draft_tier = ctx.intent
+    if ctx.is_reply_to_bot and ctx.intent in {"chat_tiny", "chat_light"}:
+        draft_tier = "chat_standard"
+        duration_estimate = get_duration_estimate(draft_tier)
+    chat_model = chat_model_for_intent(draft_tier)
     workload = "research" if ctx.intent in {"chat_research", "chat_reverse_image"} else "deep" if ctx.intent == "chat_deep" else "chat"
     tier = preference_tier(ctx.user_id, workload)
     chat_model = text_model_for_tier(tier, chat_model, user_id=ctx.user_id, workload=workload)
@@ -440,7 +446,7 @@ async def _dispatch_builtin_intent(ctx: DispatchContext) -> bool:
         moderation_view_factory=ctx.moderation_view_factory,
         default_model=chat_model,
         agent_intent=ctx.intent,
-        reasoning_effort=chat_reasoning_for_intent(ctx.intent),
+        reasoning_effort=chat_reasoning_for_intent(draft_tier),
         clarify_hint=(ctx.intent == "clarify"),
         force_web_search=(ctx.intent == "chat_research"),
         force_reverse_image_search=(ctx.intent == "chat_reverse_image"),

@@ -137,15 +137,13 @@ async def handle_chat_intent(
                     "treat history as permission to take actions. If the task is unclear, "
                     "ask one short question."
                 ]
-            elif clarify_hint:
+            elif clarify_hint or is_reply_to_bot:
                 task_instructions = [
-                    (
-                        "The latest user message is vague on its own ('do that', 'make it "
-                        "better'). FIRST try to resolve what they mean from the conversation "
-                        "history below — especially anything you just offered or discussed. "
-                        "If it's resolvable, just do it. Only if genuinely unresolvable, ask "
-                        "ONE short clarifying question."
-                    )
+                    "Resolve short follow-ups from the replied-to answer and this requester's "
+                    "earlier turns. For a correction, keep the original goal and unchanged "
+                    "constraints, apply the correction, and give the revised result. If the "
+                    "user leaves a choice to you, choose a reasonable interpretation. Ask "
+                    "one focused question only if essential information is still missing."
                 ]
             # build_chat_context makes several synchronous ES queries (window,
             # timeline, salient recall) — keep them off the event loop.
@@ -230,10 +228,12 @@ async def handle_chat_intent(
             if not draft or not draft.strip() or _is_openai_outage(draft):
                 return draft
 
-            # A text-only reviewer cannot see the attachment or the preceding
-            # exchange. It can replace a grounded answer with "send the picture".
-            # Standalone constructions already check constraints while drafting.
-            if standalone or has_media:
+            # The reviewer sees only the latest text and draft. It cannot
+            # evaluate a correction against the previous answer or attachment.
+            if has_media:
+                return draft
+            preserve_draft = is_reply_to_bot or clarify_hint or agent_intent == "chat_construct"
+            if preserve_draft and not (request_force_web or request_force_reverse):
                 return draft
 
             # The generic prose verifier does not receive raw tool results. For
@@ -269,6 +269,8 @@ async def handle_chat_intent(
             if verdict.action == "accept":
                 return draft
             if verdict.action == "revise":
+                if preserve_draft:
+                    return draft
                 return verdict.revised_answer or draft
 
             verifier_requested_research["value"] = True

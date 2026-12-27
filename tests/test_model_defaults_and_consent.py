@@ -128,6 +128,31 @@ class PersonalModelDefaultsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(model_preferences.preference_tier(8, "image"), "auto")
         self.assertTrue(request.followup.send.await_args.kwargs["ephemeral"])
 
+    async def test_astra_followups_respect_preferences_and_keep_original_intent(self):
+        for intent, reply, tier, expected in (
+            ("chat_tiny", False, "auto", "gpt-6-luna"),
+            ("chat_light", False, "auto", "gpt-6-luna"),
+            ("chat_tiny", True, "auto", "gpt-6.3-astra"),
+            ("chat_light", True, "auto", "gpt-6.3-astra"),
+            ("clarify", False, "auto", "gpt-6.3-astra"),
+            ("chat_standard", False, "auto", "gpt-6.3-astra"),
+            ("chat_tiny", True, "economy", "gpt-6-luna"),
+            ("clarify", True, "balanced", "gpt-6.2-sol"),
+        ):
+            with self.subTest(intent=intent, reply=reply, tier=tier):
+                model_preferences.set_preferences(7, "chat", tier)
+                ctx = intent_dispatcher.DispatchContext(
+                    intent=intent, message=message(), prompt="try again", raw_prompt="try again",
+                    user_id=7, bot_user=None, is_reply_to_bot=reply,
+                )
+                with patch.object(intent_dispatcher, "handle_chat_intent", new_callable=AsyncMock) as handle:
+                    await intent_dispatcher._dispatch_builtin_intent(ctx)
+                args = handle.await_args.kwargs
+                self.assertEqual(args["default_model"], expected)
+                self.assertEqual(args["agent_intent"], intent)
+                if expected == "gpt-6.3-astra":
+                    self.assertEqual(args["reasoning_effort"], "low")
+
     async def test_dispatch_preserves_research_tools_with_economy_model(self):
         model_preferences.set_preferences(7, "research", "economy")
         context = intent_dispatcher.DispatchContext(

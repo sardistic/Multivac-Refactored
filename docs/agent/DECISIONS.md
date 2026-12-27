@@ -1,5 +1,18 @@
 # Architectural Decisions
 
+## 2026-12-27 — Expand Astra to standard chat and follow-ups
+
+Standard chat and clarifications default to Astra 6.3 with low reasoning.
+Tiny and light turns replying directly to the bot use the standard draft
+tier before user preferences and server ceilings apply. Keep their original
+intent for tool permissions and accounting. Standalone tiny and light chat,
+classification and routine reflection cleanup retain Luna defaults.
+
+The prose reviewer lacks the previous conversation. Preserve the drafting
+model's result for direct replies, clarifications and construction tasks.
+Explicit research can still request a fresh search without letting a
+context-free style rewrite replace a follow-up.
+
 ## 2026-12-27 — Preserve answers grounded in chat attachments
 
 Extend the Claude image policy to OpenAI chat with image inputs and Gemini
