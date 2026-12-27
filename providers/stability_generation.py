@@ -348,7 +348,7 @@ async def generate_gpt_image(
         return BytesIO(base64.b64decode(b64_image))
     except Exception as e:
         if "moderation_blocked" in str(e):
-            logger.warning("gpt-image moderation block (prompt=%.80r)", prompt)
+            logger.warning("gpt-image moderation block (model=%s)", model)
             raise ImageModerationError("OpenAI's safety system rejected this image prompt.") from e
         logger.exception("Error generating GPT image")
         return None
@@ -448,6 +448,8 @@ async def handle_image_generation(
                 model=image_model, quality=image_quality, size=image_size,
             )
         except ImageModerationError:
+            if not allow_fallback and provider_state is not None:
+                provider_state["moderation_blocked"] = True
             img = None
         if img:
             return img

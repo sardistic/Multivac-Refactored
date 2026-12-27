@@ -692,9 +692,14 @@ async def handle_generate_image_intent(
             content=f"✅ Image generated ({provider_state['model']})",
             attachments=files,
         )
+    elif provider_state.get("moderation_blocked"):
+        await status_msg.edit(
+            content="OpenAI’s safety filter blocked this image request. Try changing the prompt.",
+            attachments=[],
+        )
     else:
-        logger.warning("Image generation returned None (prompt=%.100r)", prompt)
-        await status_msg.edit(content="❌ Image generation failed.")
+        logger.warning("Image generation returned None (model=%s)", provider_state["model"])
+        await status_msg.edit(content="❌ Image generation failed.", attachments=[])
 
 
 def _image_ref_to_bytes(img_url: str):

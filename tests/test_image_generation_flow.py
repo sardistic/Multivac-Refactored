@@ -8,7 +8,7 @@ from openai.resources.images import AsyncImages
 
 from bot import image_handler, intent_dispatcher
 from providers import stability_generation
-from services.image_options import IMAGE_CONFIGS
+from services.image_options import DEFAULT_IMAGE_CONFIG, IMAGE_CONFIGS
 
 
 def image_client(**results):
@@ -124,6 +124,30 @@ class ImageGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
         context = await image_handler._build_image_retry_context(second_status)
 
         self.assertLess(context.index("draw a complex flow chart"), context.index("not good, try again"))
+
+    @patch("services.image_options.available_image_providers", return_value={"openai": True})
+    @patch("providers.stability_generation.get_openai_image_client")
+    async def test_default_render_distinguishes_moderation_from_other_failures(self, client, _providers):
+        image_handler.choose_image_config.return_value = DEFAULT_IMAGE_CONFIG
+        client.return_value = image_client()
+        generate = client.return_value.images.generate
+        status = SimpleNamespace(edit=AsyncMock())
+        message = SimpleNamespace(author=SimpleNamespace(id=123), reply=AsyncMock(), attachments=[])
+
+        async def live_status(_message, **kwargs):
+            return status, await kwargs["coro"]
+
+        for code, expected in (("moderation_blocked", "safety filter"), ("timeout", "generation failed")):
+            with self.subTest(code=code):
+                generate.side_effect = RuntimeError(code)
+                await image_handler.handle_generate_image_intent(
+                    message=message, prompt="draw popcorn", ref_msg=None, duration_estimate=10,
+                    stream_ok=False, live_status_with_progress=live_status,
+                )
+                self.assertIn(expected, status.edit.await_args.kwargs["content"])
+                self.assertEqual(status.edit.await_args.kwargs["attachments"], [])
+                generate.assert_awaited_once()
+                generate.reset_mock()
 
     @patch("bot.image_handler.handle_image_generation", new_callable=AsyncMock)
     async def test_generated_image_is_attached_to_status_and_retry_context_is_forwarded(self, mock_generate):
