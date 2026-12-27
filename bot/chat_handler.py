@@ -30,7 +30,7 @@ _REVERSE_IMAGE_TOOL_NAMES = _RESEARCH_TOOL_NAMES | {"reverse_image_search"}
 
 
 def _allowed_tools_for_intent(intent: str) -> set[str] | None:
-    if intent in {"chat_tiny", "chat_light", "chat_standard", "clarify"}:
+    if intent in {"chat_tiny", "chat_light", "chat_standard", "chat_construct", "clarify"}:
         return set()
     if intent == "chat_research":
         return _RESEARCH_TOOL_NAMES
@@ -138,6 +138,10 @@ async def handle_chat_intent(
                 ]
             # build_chat_context makes several synchronous ES queries (window,
             # timeline, salient recall) — keep them off the event loop.
+            standalone = agent_intent == "chat_construct" and not (
+                ref_msg or is_reply_to_bot or image_urls or source_image_urls or gemini_parts
+                or clarify_hint or request_force_web or request_force_reverse
+            )
             msgs = await asyncio.to_thread(
                 build_chat_context,
                 message=message,
@@ -147,6 +151,7 @@ async def handle_chat_intent(
                 is_reply_to_bot=is_reply_to_bot,
                 task_instructions=task_instructions,
                 channel_context_messages=channel_context,
+                standalone=standalone,
             )
             ctx = {
                 "guild_id": message.guild.id if message.guild else "DM",
@@ -212,6 +217,11 @@ async def handle_chat_intent(
                 )
 
             if not draft or not draft.strip() or _is_openai_outage(draft):
+                return draft
+
+            # The drafting model already checked the constraints. A prose rewrite
+            # can destroy relationships between parts of the completed result.
+            if standalone:
                 return draft
 
             # The generic prose verifier does not receive raw tool results. For

@@ -109,7 +109,7 @@ def validate_classified_intent(
         return "clarify"
     if intent == "get_weather" and not _WEATHER_CUE_RE.search(text):
         return "chat"
-    if intent in {"chat_tiny", "chat_light", "chat_standard", "chat"} and requires_fresh_web(text):
+    if intent in {"chat_tiny", "chat_light", "chat_standard", "chat_construct", "chat"} and requires_fresh_web(text):
         return "chat_research"
     if intent != "code_status":
         return intent
@@ -192,6 +192,7 @@ def get_duration_estimate(intent: str) -> int:
         "chat_tiny": 2,
         "chat_light": 3,
         "chat_standard": 4,
+        "chat_construct": 6,
         "chat": 6,
         "chat_research": 8,
         "chat_reverse_image": 12,
@@ -220,6 +221,7 @@ def chat_model_for_intent(intent: str) -> str:
         "chat_tiny": OPENAI_TINY_MODEL,
         "chat_light": OPENAI_LIGHT_MODEL,
         "chat_standard": OPENAI_STANDARD_MODEL,
+        "chat_construct": OPENAI_CHAT_MODEL,
         "chat": OPENAI_CHAT_MODEL,
         "chat_research": OPENAI_CHAT_MODEL,
         "chat_reverse_image": OPENAI_DEEP_MODEL,
@@ -236,6 +238,7 @@ def chat_reasoning_for_intent(intent: str) -> str:
         "chat_tiny": "none",
         "chat_light": "none",
         "chat_standard": "low",
+        "chat_construct": "low",
         "chat": "low",
         "chat_research": "medium",
         "chat_reverse_image": "high",

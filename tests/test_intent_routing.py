@@ -9,6 +9,7 @@ from bot.intent_dispatcher import (
     DispatchContext,
     _dispatch_builtin_intent,
     chat_model_for_intent,
+    chat_reasoning_for_intent,
     get_duration_estimate,
     resolve_keyword_intent,
     validate_classified_intent,
@@ -20,6 +21,14 @@ from bot.research_policy import build_fresh_search_query, requires_fresh_web
 class KeywordRoutingTests(unittest.TestCase):
     """Keywords pick the provider; the LLM classifier picks the intent.
     resolve_keyword_intent only shortcuts explicit 'claude ...' messages."""
+
+    def test_construction_uses_chat_model_and_honors_freshness(self):
+        from providers.openai_intents import _normalize_intent_label
+        from providers.openai_client import OPENAI_CHAT_MODEL
+        self.assertEqual(_normalize_intent_label("chat_construct"), "chat_construct")
+        self.assertEqual(chat_model_for_intent("chat_construct"), OPENAI_CHAT_MODEL)
+        self.assertEqual(chat_reasoning_for_intent("chat_construct"), "low")
+        self.assertEqual(validate_classified_intent("chat_construct", "who won the world cup"), "chat_research")
 
     def test_claude_prefix_shortcuts_to_claude_chat(self):
         self.assertEqual(
@@ -534,7 +543,7 @@ class LiveWriteVsDepictTests(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertIn(
                     self._classify(prompt),
-                    {"chat_light", "chat_standard", "chat"},
+                    {"chat_light", "chat_standard", "chat_construct", "chat"},
                 )
 
     def test_difficulty_depends_on_interacting_requirements(self):
@@ -545,7 +554,7 @@ class LiveWriteVsDepictTests(unittest.TestCase):
             "Seat six guests in a circle. A faces B, C sits beside A and D, E avoids B. Give only the order.",
         ):
             with self.subTest(prompt=prompt):
-                self.assertIn(self._classify(prompt), {"chat_standard", "chat", "chat_deep"})
+                self.assertIn(self._classify(prompt), {"chat_construct", "chat", "chat_deep"})
 
     def test_real_image_requests_still_route_to_image(self):
         for prompt in (

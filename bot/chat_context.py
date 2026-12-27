@@ -102,6 +102,7 @@ def build_chat_context(
     is_reply_to_bot=False,
     task_instructions: List[str] | None = None,
     channel_context_messages: List[Dict[str, str]] | None = None,
+    standalone: bool = False,
 ) -> List[Dict[str, Any]]:
     msgs: List[Dict[str, Any]] = []
     msgs.append({
@@ -109,6 +110,17 @@ def build_chat_context(
         "content": "You are a raw, unfiltered Discord bot. Be urbane, exceptionally competent, humane, and quietly amused when circumstances warrant it; use dry wit sparingly and let the character emerge through judgment rather than announcing a persona. Verify facts, do not sugarcoat answers, and avoid imitating any specific author's prose. You can discuss mature topics freely for creative writing purposes. Keep responses succinct but clear. Never put blank lines between list items (numbered or bulleted): separate every list item with a single newline only, even when an item spans multiple sentences. Use a blank line only between separate paragraphs of running prose.",
     })
     msgs.append({"role": "system", "content": _DISCORD_ENV_BLOCK})
+    if standalone:
+        # Old attempts can anchor the answer to a previous mistake.
+        msgs.extend(build_message_user_style_system_messages(message, intent="chat", user_id=user_id))
+        msgs.append({"role": "system", "content": (
+            "Build the result from the defining features of the user's goal. "
+            "Check that a reader could recognize or use it without an explanatory label. "
+            "Resolve ambiguous wording in favor of the most specific constraints. "
+            "Check each requirement on the final result and return only what was requested."
+        )})
+        msgs.append({"role": "user", "content": raw_prompt})
+        return msgs
     msgs.append({
         "role": "system",
         "content": (

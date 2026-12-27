@@ -1,5 +1,19 @@
 # Architectural Decisions
 
+## 2026-12-26 — Self-contained chat tasks with interacting constraints
+
+Use `chat_construct` when the result depends on how several parts fit
+together and the user supplies everything needed. Use the configured chat
+model with low reasoning, normal chat preferences and server ceilings,
+and no tools. Keep simple formatting on the inexpensive routes.
+
+For standalone requests the drafting model checks its own result. Preserve
+user style settings but omit previous attempts, channel history and memory
+retrieval. Skip the general prose rewrite because changing individual parts
+can invalidate the whole result. Replies and media keep their context and
+review. Fresh information still takes the research route. Track usage by
+the new intent so its frequency and cost can be evaluated independently.
+
 ## 2026-10-18: Price image choices before generation with a fixed cheap timeout
 
 Chat image generation (including reference inputs and weather widgets), the

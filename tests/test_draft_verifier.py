@@ -141,6 +141,37 @@ class DraftVerifierChatFlowTests(unittest.IsolatedAsyncioTestCase):
     async def _live_status(message, *, coro, **kwargs):
         return SimpleNamespace(edit=AsyncMock()), await coro
 
+    async def test_standalone_construction_preserves_result_and_skips_history_and_tools(self):
+        prompt = "Write a six-word slogan spelling MUFFIN with its initials."
+        answer = "Made Using Fresh Flour, Irresistibly Nice!"
+        generate = AsyncMock(return_value=answer)
+        send = AsyncMock()
+        style = {"role": "system", "content": "Use a warm tone."}
+        with patch("bot.chat_context.build_message_user_style_system_messages", return_value=[style]), patch(
+            "bot.chat_context.build_timeline_prompt_block"
+        ) as timeline, patch.object(
+            chat_handler, "generate_openai_messages_response_with_tools", generate
+        ), patch.object(chat_handler, "verify_chat_draft", AsyncMock()) as verify, patch.object(
+            chat_handler, "apply_personality_overrides", side_effect=lambda *args, text, **kw: text
+        ):
+            await chat_handler.handle_chat_intent(
+                message=self._message(), prompt=prompt, raw_prompt=prompt, user_id=123,
+                ref_msg=None, is_reply_to_bot=False, image_urls=[], gemini_parts=[],
+                channel_context=[{"role": "assistant", "content": "failed attempt"}],
+                agent_intent="chat_construct", duration_estimate=1, stream_ok=False,
+                live_status_with_progress=self._live_status, send_or_edit_with_truncation=send,
+                moderation_view_factory=Mock(),
+            )
+        timeline.assert_not_called()
+        verify.assert_not_awaited()
+        generate.assert_awaited_once()
+        self.assertEqual(generate.await_args.kwargs["allowed_tool_names"], set())
+        messages = generate.await_args.args[0]
+        self.assertIn(style, messages)
+        self.assertNotIn("failed attempt", str(messages))
+        self.assertEqual(messages[-1], {"role": "user", "content": prompt})
+        self.assertEqual(send.await_args.args[0], answer)
+
     async def test_style_revision_replaces_draft_before_personality_overlay(self):
         generate = AsyncMock(return_value="This answer is much too long.")
         verifier = AsyncMock(

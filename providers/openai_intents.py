@@ -77,6 +77,7 @@ _INTENT_SYSTEM = (
     "- 'chat_tiny'\n"
     "- 'chat_light'\n"
     "- 'chat_standard'\n"
+    "- 'chat_construct'\n"
     "- 'chat'\n"
     "- 'chat_research'\n"
     "- 'chat_reverse_image'\n"
@@ -88,8 +89,9 @@ _INTENT_SYSTEM = (
     "- 'code_status'\n"
     "- 'code_rollback'\n\n"
     "Rules:\n"
-    "- First identify the requested deliverable. Use the requested output medium "
-    "to distinguish written replies from media generation. If the requested "
+    "- First identify the requested deliverable. A result built from text, symbols, "
+    "or other written elements belongs in the reply even when it depicts something. "
+    "Use 'chat_construct' when their arrangement matters. If the requested "
     "deliverable is an image of a scene, "
     "character, or object — regardless of subject matter or tone — it is 'generate_image' "
     "(or 'edit_image' when modifying an attached/replied image). Starting with 'imagine', "
@@ -116,10 +118,13 @@ _INTENT_SYSTEM = (
     "- If message starts with 'claude' or user explicitly asks for 'Claude' -> 'claude_chat'.\n"
     "- ANSWER-COST ROUTING: for ordinary chat, predict what producing a COMPLETE, ACCURATE answer "
     "requires and choose the cheapest sufficient tier:\n"
-    "  Estimate the work to construct AND check the result. A short answer can require "
-    "planning when several requirements interact or changing one part can break another. "
-    "Use at least 'chat_standard' in those cases. A simple format, emphatic wording, "
-    "or a request to be accurate alone adds no difficulty.\n"
+    "  * 'chat_construct': create a self-contained result where the relationships among "
+    "parts determine whether it works. Examples include arranging elements into a "
+    "recognizable whole, fitting content to a pattern, or satisfying interacting conditions. "
+    "Even a playful one-line request can require this. Simple formatting, a single length "
+    "or tone preference, or emphasis alone is insufficient. Direct calculations and "
+    "sorting with simple formatting stay light. Use only when the message "
+    "supplies everything needed, without history, tools, or fresh facts.\n"
     "  * 'chat_tiny': greetings, acknowledgements, elementary arithmetic, direct yes/no, or one "
     "stable fact answerable accurately in roughly 1-2 sentences.\n"
     "  * 'chat_light': brief stable explanations, small rewrites, jokes, captions, or short creative "
@@ -192,16 +197,17 @@ _INTENT_SYSTEM = (
     "'another one' (replying to a generated image) -> generate_image\n"
     "'one sentence doki doki horror' -> chat_light\n"
     "'write a short creepy story about doki doki' -> chat\n"
-    "'a haiku about a burning city' -> chat_standard\n"
+    "'a haiku about a burning city' -> chat_construct\n"
     "'put these names in a list' -> chat_light\n"
-    "'pair everyone once, keeping teammates apart and matching availability' -> chat_standard\n\n"
+    "'return the first five odd numbers in reverse order as JSON' -> chat_light\n"
+    "'seat A, B, C and D in a row with A beside C and B away from D' -> chat_construct\n\n"
     "IMPORTANT: Output ONLY ONE label."
 )
 
 VALID_INTENTS = {
     "edit_image", "generate_image", "summarize_url", "describe_image",
     "get_weather", "get_stock", "gemini_chat", "claude_chat", "generate_video",
-    "chat_tiny", "chat_light", "chat_standard", "chat", "chat_research",
+    "chat_tiny", "chat_light", "chat_standard", "chat_construct", "chat", "chat_research",
     "chat_reverse_image", "chat_deep", "clarify",
     "code_change", "code_approve", "code_reject", "code_status", "code_rollback",
 }
