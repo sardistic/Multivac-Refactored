@@ -449,7 +449,8 @@ async def handle_gemini_chat_intent(
                 search_query=fresh_search_query,
                 tool_trace=tool_trace,
             )
-            if not response or enable_code_execution:
+            # Preserve answers grounded in parts the text-only reviewer never sees.
+            if not response or enable_code_execution or (gemini_parts and "gpt" not in selected_model.lower()):
                 return response
 
             if isinstance(response, tuple):

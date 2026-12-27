@@ -172,6 +172,45 @@ class DraftVerifierChatFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(messages[-1], {"role": "user", "content": prompt})
         self.assertEqual(send.await_args.args[0], answer)
 
+    async def test_image_request_and_captionless_reply_keep_visual_answer(self):
+        image = "data:image/png;base64,abc"
+        prompt = "Recreate this picture in a code block."
+        result = "```\n🟫🟩🟫\n```"
+        for followup in (False, True):
+            text = "" if followup else prompt
+            send = AsyncMock()
+            with self.subTest(followup=followup), patch(
+                "bot.chat_context.build_timeline_prompt_block", return_value=""
+            ), patch("bot.chat_context.search_history_for_context", return_value=None), patch(
+                "bot.chat_context.build_message_user_style_system_messages", return_value=[]
+            ), patch.object(
+                chat_handler, "generate_openai_messages_response_with_tools", AsyncMock(return_value=result)
+            ) as generate, patch.object(
+                chat_handler, "verify_chat_draft", AsyncMock(return_value=DraftVerdict(
+                    action="revise", revised_answer="Send the picture."
+                ))
+            ) as verify, patch.object(
+                chat_handler, "apply_personality_overrides", side_effect=lambda *args, text, **kw: text
+            ):
+                await chat_handler.handle_chat_intent(
+                    message=self._message(), prompt=text, raw_prompt=text, user_id=123,
+                    ref_msg=SimpleNamespace(content="Send the picture.") if followup else None,
+                    is_reply_to_bot=followup, image_urls=[image], gemini_parts=[],
+                    channel_context=[{"role": "user", "content": prompt if followup else "hello"}],
+                    agent_intent="clarify" if followup else "chat_construct", clarify_hint=followup,
+                    duration_estimate=1, stream_ok=False, live_status_with_progress=self._live_status,
+                    send_or_edit_with_truncation=send, moderation_view_factory=Mock(),
+                )
+                messages = generate.await_args.args[0]
+                self.assertEqual(messages[-1]["content"][-1]["image_url"]["url"], image)
+                if followup:
+                    self.assertIn({"role": "user", "content": prompt}, messages)
+                    self.assertIn("attachment and no caption", str(messages))
+                else:
+                    self.assertEqual(messages[-1]["content"][0]["text"], prompt)
+                verify.assert_not_awaited()
+                self.assertEqual(send.await_args.args[0], result)
+
     async def test_style_revision_replaces_draft_before_personality_overlay(self):
         generate = AsyncMock(return_value="This answer is much too long.")
         verifier = AsyncMock(
@@ -342,6 +381,25 @@ class ProviderDraftVerifierFlowTests(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     async def _live_status(message, *, coro, **kwargs):
         return SimpleNamespace(edit=AsyncMock(), reply=AsyncMock()), await coro
+
+    async def test_explicit_gemini_attachment_preserves_answer(self):
+        send = AsyncMock()
+        parts = [object()]
+        with patch.object(
+            provider_intents, "_generate_gemini_threaded", AsyncMock(return_value=("A beaver.", []))
+        ) as generate, patch.object(
+            provider_intents, "build_channel_message_window", return_value=[]
+        ), patch.object(provider_intents, "verify_chat_draft", AsyncMock()) as verify, patch.object(
+            provider_intents, "apply_personality_overrides", side_effect=lambda *args, text, **kw: text
+        ):
+            await provider_intents.handle_gemini_chat_intent(
+                message=self._message(), prompt="gemini what animal is this?", gemini_parts=parts,
+                live_status_with_progress=self._live_status, send_or_edit_with_truncation=send,
+                moderation_view_factory=Mock(),
+            )
+        self.assertEqual(generate.await_args.kwargs["extra_parts"], parts)
+        verify.assert_not_awaited()
+        self.assertEqual(send.await_args.args[0], "A beaver.")
 
     async def test_explicit_gemini_research_verdict_enables_second_search(self):
         generate = AsyncMock(

@@ -1,5 +1,16 @@
 # Architectural Decisions
 
+## 2026-12-27 — Preserve answers grounded in chat attachments
+
+Extend the Claude image policy to OpenAI chat with image inputs and Gemini
+chat with attachment parts, including the main handler's Gemini fallback.
+The prose reviewer receives neither the attachment nor the preceding
+exchange. Skip its rewrite when the drafting provider received those inputs.
+Keep the normal conversation context, provider safety checks, explicit
+research routing and final personality overrides. Captionless replies can
+complete a clear pending request from the same speaker. History alone
+cannot authorize actions.
+
 ## 2026-12-26 — Self-contained chat tasks with interacting constraints
 
 Use `chat_construct` when the result depends on how several parts fit
@@ -10,8 +21,8 @@ and no tools. Keep simple formatting on the inexpensive routes.
 For standalone requests the drafting model checks its own result. Preserve
 user style settings but omit previous attempts, channel history and memory
 retrieval. Skip the general prose rewrite because changing individual parts
-can invalidate the whole result. Replies and media keep their context and
-review. Fresh information still takes the research route. Track usage by
+can invalidate the whole result. Replies and media keep their context.
+Fresh information still takes the research route. Track usage by
 the new intent so its frequency and cost can be evaluated independently.
 
 ## 2026-10-18: Price image choices before generation with a fixed cheap timeout
