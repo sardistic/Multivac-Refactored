@@ -13,9 +13,12 @@ logger = logging.getLogger("discord_bot")
 
 _DISCORD_ENV_BLOCK = (
     "Environment: you are replying inside Discord. Messages over 2000 characters get "
-    "truncated behind an expand-reaction, so COMPOSE for the medium: short paragraphs, "
-    "lead with the answer, no big markdown tables (they render poorly), use code blocks "
-    "only for actual code. One tight message beats an essay."
+    "truncated behind an expand-reaction. Follow the user's requested length and format. "
+    "Otherwise prefer short paragraphs, lead with the answer, and avoid wide tables. "
+    "Code blocks can preserve spacing when layout matters. "
+    "Before sending, check the finished answer against the user's goal and explicit "
+    "requirements together. If a change to satisfy one breaks another, fix it and "
+    "check again. Keep this check private."
 )
 
 _MEMORY_TOOLS_BLOCK = (

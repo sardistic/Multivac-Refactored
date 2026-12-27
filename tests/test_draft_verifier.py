@@ -83,6 +83,21 @@ class DraftVerifierTests(unittest.IsolatedAsyncioTestCase):
             kwargs["messages"][0]["content"],
         )
 
+    async def test_partial_review_cannot_replace_full_answer(self):
+        payload = dict(action="revise", reason="Missing ending", revised_answer="Excerpt", research_query="")
+        choice = SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload)))
+        create = AsyncMock(return_value=SimpleNamespace(choices=[choice], usage=None))
+        with patch.object(draft_verifier, "get_openai_client") as client, patch.object(
+            draft_verifier, "_load_review_context", return_value=("", "", [])
+        ), patch.object(draft_verifier.usage_costs, "record_response"):
+            client.return_value.chat.completions.create = create
+            for prompt, draft in (("x" * 3001, "answer"), ("prompt", "y" * 10001)):
+                verdict = await draft_verifier.verify_chat_draft(
+                    user_id=123, display_name=None, prompt=prompt, draft=draft, research_used=False,
+                )
+                self.assertEqual(verdict.action, "accept")
+                self.assertIn("partial review", verdict.reason)
+
     def test_reflection_context_is_not_opened_when_reflection_is_disabled(self):
         with patch.dict("os.environ", {"REFLECTION_ENABLED": "false"}), patch.object(
             draft_verifier,

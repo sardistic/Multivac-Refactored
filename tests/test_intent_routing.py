@@ -537,6 +537,16 @@ class LiveWriteVsDepictTests(unittest.TestCase):
                     {"chat_light", "chat_standard", "chat"},
                 )
 
+    def test_difficulty_depends_on_interacting_requirements(self):
+        self.assertIn(self._classify("Give me a short slogan for a bakery. Make no mistakes."),
+                      {"chat_tiny", "chat_light"})
+        for prompt in (
+            "Write a bakery slogan in six words whose initials spell MUFFIN.",
+            "Seat six guests in a circle. A faces B, C sits beside A and D, E avoids B. Give only the order.",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertIn(self._classify(prompt), {"chat_standard", "chat", "chat_deep"})
+
     def test_real_image_requests_still_route_to_image(self):
         for prompt in (
             "a moody picture of rain on neon streets",

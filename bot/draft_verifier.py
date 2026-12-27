@@ -27,12 +27,12 @@ _VALID_ACTIONS = {"accept", "revise", "research"}
 _VERDICT_SCHEMA = {
     "type": "object",
     "properties": {
-        "action": {"type": "string", "enum": ["accept", "revise", "research"]},
         "reason": {"type": "string"},
+        "action": {"type": "string", "enum": ["accept", "revise", "research"]},
         "research_query": {"type": "string"},
         "revised_answer": {"type": "string"},
     },
-    "required": ["action", "reason", "research_query", "revised_answer"],
+    "required": ["reason", "action", "research_query", "revised_answer"],
     "additionalProperties": False,
 }
 
@@ -40,7 +40,14 @@ _SYSTEM_PROMPT = """You are the final quality gate for a Discord answer.
 Return a strict structured verdict. Judge the draft against the user's latest
 request, not against an abstract ideal.
 
-Evaluate four dimensions together:
+First check task completion. Identify the intended result and the explicit
+requirements. Inspect the actual draft for each, including whether its content
+and form work together. Correct formatting alone cannot rescue the wrong result.
+In `reason`, state the decisive match or mismatch before choosing an action.
+Do not invent requirements or infer omissions from unavailable context.
+If review_truncated is true, never replace the answer from a partial view.
+
+Also evaluate:
 1. Evidence: choose `research` only when fresh public evidence would materially
    improve correctness—current or changing facts, recent events, uncertain or
    niche claims, high-stakes factual advice, or a draft that makes an unsupported
@@ -69,9 +76,12 @@ Evaluate four dimensions together:
    to the existence or contents of reflection signals.
 
 Actions:
-- `accept`: the answer is accurate enough, proportionate, and suitably voiced.
-- `revise`: no new research is needed, but brevity, clarity, or user fit is
-  materially wrong. Put the complete replacement in `revised_answer`. Preserve
+- `accept`: the answer fulfills the request, is accurate enough, proportionate,
+  and suitably voiced. Preserve necessary refusals and safety limits.
+- `revise`: no new research is needed, but the result misses the goal, violates
+  a requirement, or has a material problem with brevity, clarity, or user fit.
+  Put the complete replacement in `revised_answer`. Check it against all
+  requirements, including those the first draft already satisfied. Preserve
   all facts, caveats, links, and citations; add no new factual claims.
 - `research`: factual grounding is materially insufficient. Put one concise,
   high-yield web query in `research_query`; leave `revised_answer` empty.
@@ -201,6 +211,7 @@ async def verify_chat_draft(
             "user_prompt": (prompt or "")[:3000],
             "prompt_word_count": len((prompt or "").split()),
             "draft": (draft or "")[:10000],
+            "review_truncated": len(prompt or "") > 3000 or len(draft) > 10000,
             "draft_word_count": len((draft or "").split()),
             "research_used": bool(research_used),
             "source_urls_in_draft": source_urls[:8],
@@ -259,7 +270,10 @@ async def verify_chat_draft(
 
         usage_costs.record_response(model, response, label="chat_draft_verify")
         raw = (response.choices[0].message.content or "").strip()
-        return _normalize_verdict(json.loads(raw))
+        verdict = _normalize_verdict(json.loads(raw))
+        if audit_input["review_truncated"] and verdict.action == "revise":
+            return DraftVerdict(reason="partial review cannot replace the full answer")
+        return verdict
     except Exception:
         logger.warning("Post-draft verifier failed open", exc_info=True)
         return DraftVerdict(reason="verifier unavailable")
