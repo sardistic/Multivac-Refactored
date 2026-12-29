@@ -664,6 +664,9 @@ async def _run_usage_metrics_publisher() -> None:
 
 @bot.event
 async def on_ready():
+    from bot.scene_view import SceneView
+    if not any(isinstance(view, SceneView) for view in bot.persistent_views):
+        bot.add_view(SceneView())
     from bot.invite_approval import install as install_invite_approval
     await install_invite_approval(bot)
     await bot.change_presence(

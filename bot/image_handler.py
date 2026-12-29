@@ -30,6 +30,8 @@ from services.behavior_registry import invoke_provider
 from services.provider_fallback import ProviderFallback
 from services.portrait_history import drafting_model, portrait_prompt, wants_portrait_history
 from services.creative_scene import scene_intent, scene_prompt
+from services.server_effects import capture_scene_prompt
+from bot.scene_view import scene_controls
 from services.model_preferences import ImageModelChoice
 from bot.image_options import choose_image_config
 from bot.fallback_consent import confirm_provider_fallback
@@ -597,10 +599,12 @@ async def handle_generate_image_intent(
             await status_msg.edit(content="❌ Failed to generate weather widget.")
         return
 
+    details = None
     if is_owner and scene_intent(prompt):
+        details = {}
         prompt, error = await invoke_provider(
             "scene.prompt", scene_prompt, message, prompt, is_owner=is_owner,
-            model=drafting_model(selected),
+            details=details,
         )
         if error:
             await message.reply(error)
@@ -657,7 +661,7 @@ async def handle_generate_image_intent(
             else f"Generating ({provider_state['model']})"
         ),
         emoji="🎨",
-        coro=invoke_provider(
+        coro=capture_scene_prompt(details, invoke_provider(
             "image.generate",
             handle_image_generation,
             message,
@@ -668,7 +672,7 @@ async def handle_generate_image_intent(
             partial_callback=None if selected.model == "gpt-image-2.6-flare" else _stash_partial,
             reference_urls=reference_urls,
             **selected.provider_kwargs(),
-        ),
+        )),
         duration_estimate=duration_estimate,
         summarizer=(lambda: "Rendering image… adding details…") if stream_ok else None,
         preview_sink=preview_sink,
@@ -684,7 +688,7 @@ async def handle_generate_image_intent(
         preview_sink.update(seq=0, frame=None)
         status_msg, image_data = await live_status_with_progress(
             message, action_label=f"Generating ({proposal.model})", emoji="🎨",
-            coro=invoke_provider("image.fallback", proposal.retry),
+            coro=capture_scene_prompt(details, invoke_provider("image.fallback", proposal.retry)),
             duration_estimate=duration_estimate, existing_status_msg=status_msg,
         )
     if image_data:
@@ -707,6 +711,7 @@ async def handle_generate_image_intent(
         await status_msg.edit(
             content=f"✅ Image generated ({provider_state['model']})",
             attachments=files,
+            **await scene_controls(message, status_msg, details, provider_state["model"]),
         )
     elif provider_state.get("moderation_blocked"):
         await status_msg.edit(

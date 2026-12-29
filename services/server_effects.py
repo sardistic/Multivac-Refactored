@@ -1,6 +1,7 @@
 """Verified one-use purchases of a timed, server-scoped generation style."""
 
 import asyncio
+from contextvars import ContextVar
 import os
 import re
 import sqlite3
@@ -230,10 +231,25 @@ def effect_active():
     return bool(guild_id not in (None,'DM') and get_server_effect_service().active_until(guild_id))
 
 
+_scene_record = ContextVar("scene_record", default=None)
+
+
+async def capture_scene_prompt(details, render):
+    """Capture the final provider text, including reference notes and style."""
+    token = _scene_record.set(details)
+    try:
+        return await render
+    finally:
+        _scene_record.reset(token)
+
+
 def visual_prompt(prompt):
-    if STYLE_MARKER in prompt or not effect_active():
-        return prompt
-    return VISUAL_STYLE + "\n\nRequested scene:\n" + prompt
+    if STYLE_MARKER not in prompt and effect_active():
+        prompt = VISUAL_STYLE + "\n\nRequested scene:\n" + prompt
+    details = _scene_record.get()
+    if details is not None:
+        details["prompt"] = prompt
+    return prompt
 
 
 def _style_messages(messages):

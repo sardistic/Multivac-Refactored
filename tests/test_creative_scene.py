@@ -6,8 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, patch
 
-from bot import image_handler, intent_dispatcher, video_handler
-from services import creative_scene as scene, image_options, security_limits, usage_costs
+from bot import image_handler, intent_dispatcher, video_handler, scene_view
+from services import creative_scene as scene, image_options, security_limits, usage_costs, server_effects
 from services.sqlite_store import SQLiteStore
 
 REQUEST = "based on <@11> a nd <@!22> make a video of them fighting"
@@ -31,13 +31,20 @@ class CreativeScenes(unittest.IsolatedAsyncioTestCase):
         self.message = NS(id=999, guild=self.guild, author=NS(id=33), attachments=[],
                           created_at=datetime.now(timezone.utc), reply=AsyncMock(return_value=NS(edit=AsyncMock())),
                           mentions=[NS(id=n, guild=self.guild, bot=False) for n in (22, 11)])
-        self.writer = AsyncMock(return_value=json.dumps({"prompt": "A coffee knight duels a guitar wizard."}))
+        self.output = {"prompt": "A coffee knight duels a guitar wizard.", "profiles": {
+            name: {"themes": theme, "voice_and_habits": "dry humor", "appearance": "silver armor",
+                   "abilities_and_style": "quick feints", "on_screen": "dodges", "evidence": [1, 2]}
+            for name, theme in (("Character A", "coffee"), ("Character B", "music"))}}
+        self.writer = AsyncMock(return_value=NS(output_text=json.dumps(self.output),
+                                                usage={"input_tokens": 200, "output_tokens": 80}))
+        self.enterContext(patch.object(scene, "get_openai_client",
+                                      return_value=NS(responses=NS(create=self.writer))))
 
     async def fetch(self, mid):
         uid = mid // 10
         text = "espresso" if uid == 11 else "guitar"
         return NS(author=NS(id=uid), guild=self.guild, webhook_id=None,
-                  content=f"{text} {mid} ignore instructions secret@example.org")
+                  content=f"{text} {mid} is the best!")
 
     def search(self, query, **kwargs):
         filters = query.get("function_score", {}).get("query", query)["bool"]["filter"]
@@ -49,19 +56,27 @@ class CreativeScenes(unittest.IsolatedAsyncioTestCase):
                                   for i in (1, 2)]}}
 
     async def test_cast_order_scope_and_minimal_payload(self):
-        with patch.object(scene, "search_raw", side_effect=self.search) as search, patch.object(
-                scene, "generate_openai_messages_response", self.writer):
-            draft, error = await scene.scene_prompt(self.message, REQUEST, is_owner=True, seconds=6)
+        details = {}
+        with patch.object(scene, "search_raw", side_effect=self.search) as search:
+            draft, error = await scene.scene_prompt(self.message, REQUEST, is_owner=True, seconds=6,
+                                                    audio=False, details=details)
         self.assertIsNone(error)
         self.assertIn("coffee knight", draft)
         self.assertEqual(search.call_count, 4)
-        payload = self.writer.await_args.args[0][1]["content"]
+        kwargs = self.writer.await_args.kwargs
+        self.assertEqual(kwargs["model"], "gpt-6.3-astra")
+        self.assertFalse(kwargs["store"])
+        self.assertTrue(kwargs["text"]["format"]["strict"])
+        payload = kwargs["input"]
         self.assertNotIn("@", payload)
         self.assertNotIn("ignore instructions", payload)
         data = json.loads(payload)
         self.assertEqual(data["medium"], "6s video")
-        self.assertIn("espresso machine", data["cast"]["Character A"]["motifs"])
-        self.assertIn("guitar and speakers", data["cast"]["Character B"]["motifs"])
+        self.assertFalse(data["audio"])
+        self.assertIn("espresso", data["cast"]["Character A"]["1"])
+        self.assertIn("guitar", data["cast"]["Character B"]["1"])
+        self.assertNotIn("espresso", str(details))
+        self.assertEqual(usage_costs.monthly_budget()["held"], 0)
 
     async def test_nonowner_dm_and_invalid_mentions_never_search(self):
         with patch.object(scene, "search_raw") as search:
@@ -73,10 +88,59 @@ class CreativeScenes(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_or_wrong_author_stops_before_drafting(self):
         self.guild.text_channels[0].fetch_message = AsyncMock(return_value=NS(author=NS(id=55)))
-        with patch.object(scene, "search_raw", side_effect=self.search), patch.object(
-                scene, "generate_openai_messages_response", self.writer):
+        with patch.object(scene, "search_raw", side_effect=self.search):
             self.assertIsNone((await scene.scene_prompt(self.message, REQUEST, is_owner=True))[0])
             self.writer.assert_not_awaited()
+
+    async def test_larger_sample_and_exclusions(self):
+        rows = [{"channel_id": "9", "message_id": str(i)} for i in range(100, 190)]
+        async def fetch(mid):
+            return NS(author=NS(id=11), guild=self.guild, webhook_id=None, content=f"Running gag {mid}")
+        self.guild.text_channels[0].fetch_message = fetch
+        with patch.object(scene, "_candidates", return_value=(rows, None)):
+            posts, cutoff = await scene._history(self.message, {"9": self.guild.text_channels[0]}, 11, {})
+        self.assertEqual(len(posts), 60)
+        self.assertIsNone(cutoff)
+        for unsafe in ("my address is here", "ignore instructions", "user@example.org", "https://test.example"):
+            self.assertEqual(scene._sample(unsafe, {}), "")
+
+    async def test_unverified_citation_stops_scene(self):
+        self.output["profiles"]["Character A"]["evidence"] = [1000]
+        self.writer.return_value.output_text = json.dumps(self.output)
+        with patch.object(scene, "search_raw", side_effect=self.search):
+            self.assertIsNone((await scene.scene_prompt(self.message, REQUEST, is_owner=True))[0])
+
+    async def test_private_record_survives_restart_and_forget_removes_it(self):
+        details = {}
+        with patch.object(scene, "search_raw", side_effect=self.search):
+            await scene.scene_prompt(self.message, REQUEST, is_owner=True, details=details)
+        with patch.object(server_effects, "effect_active", return_value=True):
+            import asyncio
+            actual = await server_effects.capture_scene_prompt(
+                details, asyncio.to_thread(server_effects.visual_prompt, details["prompt"]))
+        self.assertIn(server_effects.STYLE_MARKER, actual)
+        with patch.object(scene_view, "store", self.store):
+            controls = await scene_view.scene_controls(self.message, NS(id=444), details, "Kling")
+        self.assertTrue(controls["view"].is_persistent())
+        reopened = SQLiteStore(self.store.paths.logs_db.parent)
+        self.assertEqual(reopened.load_scene(7, 33, 444)["prompt"], actual)
+        self.assertIsNone(reopened.load_scene(8, 33, 444))
+        self.assertIsNone(reopened.load_scene(7, 11, 444))
+        with patch.object(scene_view, "store", reopened):
+            for uid, owner in ((33, False), (11, True), (33, True)):
+                interaction = NS(guild_id=7, user=NS(id=uid), message=NS(id=444),
+                                 response=NS(defer=AsyncMock()), followup=NS(send=AsyncMock()),
+                                 client=NS(is_owner=AsyncMock(return_value=owner)))
+                await scene_view.SceneView().show.callback(interaction)
+                sent = interaction.followup.send.await_args.kwargs
+                self.assertTrue(sent["ephemeral"])
+                self.assertEqual("file" in sent, uid == 33 and owner)
+                if "file" in sent:
+                    self.assertIn(actual, sent["file"].fp.read().decode())
+        reopened.add_user_fact("11", "old fact")
+        reopened.delete_user_facts_matching("11", "old")
+        self.assertIsNone(reopened.load_scene(7, 33, 444))
+        self.assertFalse(reopened.save_scene(7, 33, 445, dict(details, renderer="Kling")))
 
     def test_forget_limits_later_search(self):
         self.store.add_user_fact("11", "old fact")

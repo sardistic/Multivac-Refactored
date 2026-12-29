@@ -12,6 +12,8 @@ from providers.video import (
 )
 from services import usage_costs
 from services.creative_scene import scene_intent, scene_prompt
+from services.server_effects import capture_scene_prompt
+from bot.scene_view import scene_controls
 from services.behavior_registry import invoke_provider
 from services.model_preferences import preference_tier
 from services.progress_cards import build_run_receipt, receipts_enabled, requester_label
@@ -172,7 +174,7 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
     _set_default(video_options, preference_tier(user_id, "video"))
     cost_msg = _build_video_cost_message(effective_prompt, video_options)
     if personalized:
-        cost_msg = discord.utils.escape_mentions(cost_msg) + "\nUses server history for fictional characters. Prompt drafting costs extra."
+        cost_msg += "\nAstra uses filtered server history to write this scene. Drafting costs extra."
     view = VideoConfirmationView(author_id=user_id, video_options=video_options)
     confirm_msg = await message.reply(cost_msg, view=view)
     await view.wait()
@@ -211,10 +213,12 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
         await confirm_msg.edit(content="⏳ You have reached the limit of 2 videos per hour. Please try again later.", view=None)
         return
 
+    details = {} if personalized else None
     if personalized:
-        await confirm_msg.edit(content="Preparing fictional characters from server history…", view=None)
+        await confirm_msg.edit(content="Astra is preparing fictional characters from server history…", view=None)
         effective_prompt, error = await invoke_provider(
             "scene.prompt", scene_prompt, message, prompt, is_owner=is_owner, seconds=selected_seconds,
+            audio=selected_config["audio"], details=details,
         )
         if error:
             await confirm_msg.edit(content=error, view=None)
@@ -230,7 +234,7 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
     async def _generate_video_task():
         try:
             with reserve_spend("video", estimated_cost):
-                content = await invoke_provider(
+                content = await capture_scene_prompt(details, invoke_provider(
                     f"video.{provider}.generate",
                     generate_video,
                     effective_prompt,
@@ -240,7 +244,7 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
                     image_content_type=image_content_type,
                     generate_audio=selected_config["audio"],
                     progress_state=progress_data,
-                )
+                ))
                 if not content:
                     return None, "No video was returned."
                 _record_video_cost(selected_model, selected_seconds, estimated_cost, selected_config["audio"])
@@ -276,9 +280,10 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
                 f"Prompt: {effective_prompt[:100]}..."
             )
             filename = "multivac_video.mp4"
+            controls = await scene_controls(message, status_msg, details, f"{provider_label} · {selected_seconds}s")
             max_size = getattr(getattr(message, "guild", None), "filesize_limit", 10 * 1024 * 1024)
             if file_obj.getbuffer().nbytes > max_size:
-                await status_msg.edit(content="The generated video exceeds this server’s upload limit. Generation was billed.")
+                await status_msg.edit(content="The generated video exceeds this server’s upload limit. Generation was billed.", **controls)
                 return
             await status_msg.reply(file=discord.File(file_obj, filename=filename))
             receipt = None
@@ -297,9 +302,10 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
                 await status_msg.edit(
                     content=final_msg,
                     attachments=[discord.File(receipt, "receipt.png")],
+                    **controls,
                 )
             else:
-                await status_msg.edit(content=final_msg)
+                await status_msg.edit(content=final_msg, **controls)
             return
 
         await status_msg.edit(content=f"❌ {err or base_fail_msg}")

@@ -668,12 +668,38 @@ class SQLiteStore:
                                (str(user_id),)).fetchone()
         return row[0] if row else None
 
+    def save_scene(self, guild_id, owner_id, message_id, details):
+        with self.logs_conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            for uid, cutoff in details["cutoffs"].items():
+                row = conn.execute("SELECT cutoff FROM creative_history_cutoffs WHERE user_id=?",
+                                   (uid,)).fetchone()
+                if (row[0] if row else None) != cutoff:
+                    return False
+            data = {k: details[k] for k in ("writer", "profiles", "prompt", "renderer")}
+            conn.execute("INSERT INTO creative_scenes(message_id,guild_id,owner_id,details) VALUES(?,?,?,?)",
+                         (str(message_id), str(guild_id), str(owner_id), json.dumps(data, ensure_ascii=False)))
+            conn.executemany("INSERT INTO creative_scene_members(message_id,user_id) VALUES(?,?)",
+                             [(str(message_id), uid) for uid in details["cutoffs"]])
+        return True
+
+    def load_scene(self, guild_id, owner_id, message_id):
+        with self.logs_conn() as conn:
+            row = conn.execute(
+                "SELECT details FROM creative_scenes WHERE guild_id=? AND owner_id=? AND message_id=?",
+                (str(guild_id), str(owner_id), str(message_id))).fetchone()
+        return json.loads(row[0]) if row else None
+
     @staticmethod
     def _reset_creative_history(conn, user_id):
         # Facts have no source message IDs. Retain only a timestamp, never the
         # forgotten text, and exclude all earlier posts from future casting.
         conn.execute("INSERT OR REPLACE INTO creative_history_cutoffs VALUES (?,?)",
                      (str(user_id), datetime.now(timezone.utc).isoformat()))
+        conn.execute("DELETE FROM creative_scenes WHERE message_id IN "
+                     "(SELECT message_id FROM creative_scene_members WHERE user_id=?)", (str(user_id),))
+        conn.execute("DELETE FROM creative_scene_members WHERE message_id NOT IN "
+                     "(SELECT message_id FROM creative_scenes)")
 
     def delete_user_fact(self, user_id: str, fact_id: int) -> bool:
         with self.logs_conn() as conn:
@@ -1012,6 +1038,13 @@ class SQLiteStore:
                 CREATE INDEX IF NOT EXISTS idx_user_facts_user ON user_facts (user_id);
                 CREATE TABLE IF NOT EXISTS creative_history_cutoffs (
                     user_id TEXT PRIMARY KEY, cutoff TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS creative_scenes (
+                    message_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, owner_id TEXT NOT NULL,
+                    details TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS creative_scene_members (
+                    message_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY(message_id,user_id)
                 );
 
                 CREATE TABLE IF NOT EXISTS user_profiles (

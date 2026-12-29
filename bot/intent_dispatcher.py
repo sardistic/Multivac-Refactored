@@ -22,6 +22,7 @@ from bot.video_handler import handle_generate_video_intent
 from services.stock_utils import handle_stock_command
 from services.portrait_history import wants_portrait_history
 from services.creative_scene import scene_intent, scene_prompt, prompt_only
+from bot.scene_view import scene_controls
 from services.behavior_registry import invoke_provider
 from services.weather_utils import handle_weather_request
 from services.behavior_registry import dispatch_intent_override, get_runtime_setting
@@ -288,11 +289,15 @@ async def _dispatch_builtin_intent(ctx: DispatchContext) -> bool:
 
     if (ctx.is_owner and ctx.intent in {"generate_video", "generate_image"}
             and scene_intent(ctx.prompt) and prompt_only(ctx.prompt)):
+        details = {}
         draft, error = await invoke_provider(
             "scene.prompt", scene_prompt, message, ctx.prompt, is_owner=ctx.is_owner,
-            seconds=8 if ctx.intent == "generate_video" else None,
+            seconds=8 if ctx.intent == "generate_video" else None, details=details,
         )
-        await message.reply(error or draft)
+        result = await message.reply(error or draft)
+        controls = await scene_controls(message, result, details, "Prompt only")
+        if controls:
+            await result.edit(**controls)
         return True
 
     if ctx.intent == "get_weather":

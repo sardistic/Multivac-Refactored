@@ -968,3 +968,22 @@ No automatic resubmission or provider substitution. Explicit submission
 rejections release the video reservation. Ambiguous outcomes retain it.
 Queue authorization stays on the fal queue host. Discord receives the video
 file subject to server upload limits. Keep API keys in the bot environment.
+
+## 2026-12-28 — Astra creative profiles and owner-only scene records
+
+For owner-directed scenes with explicit Discord mentions, replace the fixed
+theme vocabulary with one tool-free GPT-6.3 Astra request for all profiles
+and the final prompt. Keep the paid renderer selection independent. Mix
+recent, historical and cross-cast messages from eligible current-server
+channels. Check at most 85 candidates against Discord and use up to 60
+filtered, distinct excerpts of 200 characters per character. Astra receives
+numbered excerpts with cast aliases and storage disabled. Require valid sample
+references for each profile. Log writer usage separately under scene_prompt.
+
+Persist the creative profiles, reference counts, writer, renderer and final
+prompt in SQLite. Capture prompt changes made during rendering, including
+style and reference notes. Exclude raw samples and model reasoning. The
+persistent Show reasoning control checks current application ownership,
+requester, server and result message before sending an ephemeral brief.
+Removing a saved fact invalidates associated records and blocks stale writes.
+The previous generation format cannot be reconstructed retroactively.
