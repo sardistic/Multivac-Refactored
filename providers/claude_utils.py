@@ -1,3 +1,4 @@
+from services.usage_costs import reserve_spend
 import logging
 import os
 import re
@@ -239,13 +240,14 @@ async def generate_claude_response(
                 else:
                     kwargs["tool_choice"] = {"type": "tool", "name": forced_tool}
 
-        response = await client.messages.create(**kwargs)
-        if prompted_forced_tool:
-            if original_system:
-                kwargs["system"] = original_system
-            else:
-                kwargs.pop("system", None)
-        _record_claude_usage(response, selected_model)
+        with reserve_spend():
+            response = await client.messages.create(**kwargs)
+            if prompted_forced_tool:
+                if original_system:
+                    kwargs["system"] = original_system
+                else:
+                    kwargs.pop("system", None)
+            _record_claude_usage(response, selected_model)
         started = time.monotonic()
         step_index = 0
         tool_call_counts: Dict[str, int] = {}
@@ -317,8 +319,9 @@ async def generate_claude_response(
             sanitized_messages.append({"role": "user", "content": tool_results})
             kwargs["messages"] = sanitized_messages
             kwargs.pop("tool_choice", None)
-            response = await client.messages.create(**kwargs)
-            _record_claude_usage(response, selected_model)
+            with reserve_spend():
+                response = await client.messages.create(**kwargs)
+                _record_claude_usage(response, selected_model)
 
         remaining_uses = [
             block
@@ -347,8 +350,9 @@ async def generate_claude_response(
             final_kwargs["messages"] = sanitized_messages
             final_kwargs.pop("tools", None)
             final_kwargs.pop("tool_choice", None)
-            response = await client.messages.create(**final_kwargs)
-            _record_claude_usage(response, selected_model)
+            with reserve_spend():
+                response = await client.messages.create(**final_kwargs)
+                _record_claude_usage(response, selected_model)
 
         if getattr(response, "stop_reason", None) == "refusal":
             details = getattr(response, "stop_details", None)

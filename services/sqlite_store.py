@@ -6,7 +6,7 @@ import secrets
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 from typing import Iterator
@@ -662,12 +662,27 @@ class SQLiteStore:
             for r in rows
         ]
 
+    def creative_history_cutoff(self, user_id):
+        with self.logs_conn() as conn:
+            row = conn.execute("SELECT cutoff FROM creative_history_cutoffs WHERE user_id=?",
+                               (str(user_id),)).fetchone()
+        return row[0] if row else None
+
+    @staticmethod
+    def _reset_creative_history(conn, user_id):
+        # Facts have no source message IDs. Retain only a timestamp, never the
+        # forgotten text, and exclude all earlier posts from future casting.
+        conn.execute("INSERT OR REPLACE INTO creative_history_cutoffs VALUES (?,?)",
+                     (str(user_id), datetime.now(timezone.utc).isoformat()))
+
     def delete_user_fact(self, user_id: str, fact_id: int) -> bool:
         with self.logs_conn() as conn:
             cur = conn.execute(
                 "DELETE FROM user_facts WHERE user_id = ? AND id = ?",
                 (str(user_id), int(fact_id)),
             )
+            if cur.rowcount:
+                self._reset_creative_history(conn, user_id)
             conn.commit()
             return cur.rowcount > 0
 
@@ -677,6 +692,8 @@ class SQLiteStore:
                 "DELETE FROM user_facts WHERE user_id = ? AND fact LIKE ?",
                 (str(user_id), f"%{query}%"),
             )
+            if cur.rowcount:
+                self._reset_creative_history(conn, user_id)
             conn.commit()
             return cur.rowcount
 
@@ -993,6 +1010,9 @@ class SQLiteStore:
                     created_at TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_user_facts_user ON user_facts (user_id);
+                CREATE TABLE IF NOT EXISTS creative_history_cutoffs (
+                    user_id TEXT PRIMARY KEY, cutoff TEXT NOT NULL
+                );
 
                 CREATE TABLE IF NOT EXISTS user_profiles (
                     user_id TEXT PRIMARY KEY,

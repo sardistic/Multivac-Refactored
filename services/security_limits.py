@@ -127,21 +127,22 @@ class SlidingWindowLimiter:
 RATE_LIMITER = SlidingWindowLimiter()
 
 
-def check_rate_limit(action: str, *, user_id: str | int, guild_id: str | int) -> RateLimitDecision:
+def check_rate_limit(action: str, *, user_id: str | int, guild_id: str | int,
+                     skip_personal: bool = False) -> RateLimitDecision:
     from services.premium import get_premium_service
     from services.server_policy import get_policy
     benefits = get_premium_service().benefits(user_id, guild_id)
     base = DEFAULT_RULES[action]
     percent = get_policy(guild_id)["throttle_percent"]
     rule = replace(
-        base, user=base.user * benefits.user_multiplier,
+        base, user=0 if skip_personal else base.user * benefits.user_multiplier,
         guild=max(1, base.guild * benefits.guild_multiplier * percent // 100),
     )
     return RATE_LIMITER.check(
         action, user_id=user_id, guild_id=guild_id, rule=rule,
         user_generation=benefits.reset_generation,
         bypass_global=benefits.bypass_global_throttle,
-        guild_user_limit=max(1, rule.user * percent // 100) if percent < 100 else None,
+        guild_user_limit=max(1, rule.user * percent // 100) if percent < 100 and not skip_personal else None,
     )
 
 

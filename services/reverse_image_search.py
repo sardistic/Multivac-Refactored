@@ -11,6 +11,7 @@ match evidence; visual Lens results remain candidates until corroborated.
 
 from __future__ import annotations
 
+from services.usage_costs import reserve_spend
 import base64
 import logging
 import os
@@ -204,33 +205,34 @@ async def _google_vision(image_input: str, limit: int) -> dict[str, Any]:
         ]
     }
     timeout = _env_float("REVERSE_IMAGE_HTTP_TIMEOUT_SECONDS", 15.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(
-            _VISION_URL,
-            headers={"x-goog-api-key": GOOGLE_VISION_API_KEY},
-            json=payload,
-        )
-    if response.status_code != 200:
-        try:
-            detail = response.json().get("error", {}).get("message")
-        except Exception:
-            detail = None
-        return {
-            "ok": False,
-            "error": "google_vision_http_error",
-            "status": response.status_code,
-            "detail": str(detail or "")[:240],
-        }
-    result = _vision_result(response.json(), limit)
-    if result.get("ok"):
-        from services import usage_costs
+    with reserve_spend(usd=_env_float("GOOGLE_VISION_WEB_COST_PER_CALL_USD", 0.0035)):
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(
+                _VISION_URL,
+                headers={"x-goog-api-key": GOOGLE_VISION_API_KEY},
+                json=payload,
+            )
+        if response.status_code != 200:
+            try:
+                detail = response.json().get("error", {}).get("message")
+            except Exception:
+                detail = None
+            return {
+                "ok": False,
+                "error": "google_vision_http_error",
+                "status": response.status_code,
+                "detail": str(detail or "")[:240],
+            }
+        result = _vision_result(response.json(), limit)
+        if result.get("ok"):
+            from services import usage_costs
 
-        usage_costs.record_metered(
-            "google-cloud-vision-web-detection",
-            _env_float("GOOGLE_VISION_WEB_COST_PER_CALL_USD", 0.0035),
-            label="reverse_image_search",
-            meta={"pricing_basis": "list_price_before_free_tier"},
-        )
+            usage_costs.record_metered(
+                "google-cloud-vision-web-detection",
+                _env_float("GOOGLE_VISION_WEB_COST_PER_CALL_USD", 0.0035),
+                label="reverse_image_search",
+                meta={"pricing_basis": "list_price_before_free_tier"},
+            )
     return result
 
 
@@ -251,63 +253,64 @@ async def _serpapi_lens(image_url: str, limit: int) -> dict[str, Any]:
     safe = os.getenv("SERPAPI_LENS_SAFE", "").strip().lower()
     if safe in {"active", "off"}:
         params["safe"] = safe
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-        response = await client.get(_SERPAPI_URL, params=params)
-    if response.status_code != 200:
-        return {
-            "ok": False,
-            "error": "serpapi_lens_http_error",
-            "status": response.status_code,
-        }
-    data = response.json()
-    if data.get("error"):
-        return {
-            "ok": False,
-            "error": "serpapi_lens_provider_error",
-            "detail": str(data.get("error") or "")[:240],
-        }
-
-    exact_matches = []
-    for item in data.get("exact_matches") or []:
-        exact_matches.append(
-            {
-                "url": item.get("link") or item.get("source"),
-                "title": item.get("title") or "",
-                "source": item.get("source") or "",
-                "thumbnail": item.get("thumbnail") or "",
-                "match_type": "lens_exact_match",
+    with reserve_spend(usd=_env_float("SERPAPI_LENS_COST_PER_CALL_USD", 0.025)):
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            response = await client.get(_SERPAPI_URL, params=params)
+        if response.status_code != 200:
+            return {
+                "ok": False,
+                "error": "serpapi_lens_http_error",
+                "status": response.status_code,
             }
-        )
-
-    visual_matches = []
-    for item in data.get("visual_matches") or []:
-        visual_matches.append(
-            {
-                "url": item.get("link") or item.get("source"),
-                "title": item.get("title") or "",
-                "source": item.get("source") or "",
-                "thumbnail": item.get("thumbnail") or "",
-                "match_type": (
-                    "lens_exact_candidate" if item.get("exact_matches") else "visual_match"
-                ),
-                "exact_candidate": bool(item.get("exact_matches")),
+        data = response.json()
+        if data.get("error"):
+            return {
+                "ok": False,
+                "error": "serpapi_lens_provider_error",
+                "detail": str(data.get("error") or "")[:240],
             }
-        )
-    exact_matches = _dedupe(exact_matches, limit)
-    visual_matches = _dedupe(visual_matches, limit)
-    related_queries = [
-        str(item.get("query") or "").strip()
-        for item in data.get("related_content") or []
-        if str(item.get("query") or "").strip()
-    ][:limit]
-    from services import usage_costs
 
-    usage_costs.record_metered(
-        "serpapi-google-lens",
-        _env_float("SERPAPI_LENS_COST_PER_CALL_USD", 0.025),
-        label="reverse_image_search",
-        meta={"pricing_basis": "configurable_plan_estimate"},
-    )
+        exact_matches = []
+        for item in data.get("exact_matches") or []:
+            exact_matches.append(
+                {
+                    "url": item.get("link") or item.get("source"),
+                    "title": item.get("title") or "",
+                    "source": item.get("source") or "",
+                    "thumbnail": item.get("thumbnail") or "",
+                    "match_type": "lens_exact_match",
+                }
+            )
+
+        visual_matches = []
+        for item in data.get("visual_matches") or []:
+            visual_matches.append(
+                {
+                    "url": item.get("link") or item.get("source"),
+                    "title": item.get("title") or "",
+                    "source": item.get("source") or "",
+                    "thumbnail": item.get("thumbnail") or "",
+                    "match_type": (
+                        "lens_exact_candidate" if item.get("exact_matches") else "visual_match"
+                    ),
+                    "exact_candidate": bool(item.get("exact_matches")),
+                }
+            )
+        exact_matches = _dedupe(exact_matches, limit)
+        visual_matches = _dedupe(visual_matches, limit)
+        related_queries = [
+            str(item.get("query") or "").strip()
+            for item in data.get("related_content") or []
+            if str(item.get("query") or "").strip()
+        ][:limit]
+        from services import usage_costs
+
+        usage_costs.record_metered(
+            "serpapi-google-lens",
+            _env_float("SERPAPI_LENS_COST_PER_CALL_USD", 0.025),
+            label="reverse_image_search",
+            meta={"pricing_basis": "configurable_plan_estimate"},
+        )
     return {
         "ok": True,
         "provider": "serpapi_google_lens",

@@ -16,6 +16,8 @@
 from __future__ import annotations
 
 import contextvars
+import math
+import uuid
 import json
 import os
 import sqlite3
@@ -115,6 +117,12 @@ CREATE TABLE IF NOT EXISTS usage_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_usage_ts ON usage_logs (ts_utc);
+CREATE TABLE IF NOT EXISTS spend_holds (
+  id TEXT PRIMARY KEY,
+  ts_utc TEXT NOT NULL,
+  category TEXT NOT NULL,
+  usd REAL NOT NULL
+);
 """
 
 # ----------------------------
@@ -267,6 +275,82 @@ def _conn_rw():
 def _now_utc_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
+
+MONTHLY_USD = 50
+CORE_RESERVE = 15
+IMAGE_RESERVE = 21
+_active_hold = contextvars.ContextVar("spend_hold", default=None)
+
+
+class BudgetExceeded(RuntimeError):
+    """No paid request should be submitted for this operation."""
+
+
+def _budget(conn, now):
+    start = _month_start_utc(now, REPORT_TZ).isoformat()
+    spent = dict(core=0., image=0., video=0.)
+    for category, cost in conn.execute("""
+        SELECT CASE WHEN label = 'video_generation' THEN 'video'
+                    WHEN label IN ('image_generation','image_edit') THEN 'image'
+                    ELSE 'core' END AS category, SUM(MAX(cost_usd, 0))
+        FROM usage_logs WHERE ts_utc >= ? GROUP BY category
+    """, (start,)):
+        spent[category] = cost
+    held = 0.
+    for category, cost in conn.execute(
+        "SELECT category, SUM(usd) FROM spend_holds WHERE ts_utc >= ? GROUP BY category",
+        (start,),
+    ):
+        held += cost
+        spent[category] += cost
+    local = now.astimezone(REPORT_TZ)
+    share_media = (local + timedelta(days=3)).month != local.month
+    remaining = MONTHLY_USD - sum(spent.values())
+    core = max(0., CORE_RESERVE - spent["core"])
+    image = 0. if share_media else max(0., IMAGE_RESERVE - spent["image"])
+    # Chat and images can borrow unused video funds. Video gets last priority.
+    available = {"core": remaining - image, "image": remaining - core,
+                 "video": remaining - core - image}
+    return {"held": held, "remaining": remaining, "spent_or_held": spent,
+            "available": {k: max(0., round(v, 9)) for k, v in available.items()}}
+
+
+def monthly_budget():
+    with _conn_rw() as conn:
+        conn.execute("BEGIN")
+        return _budget(conn, datetime.now(timezone.utc))
+
+
+@contextmanager
+def reserve_spend(category="core", usd=1.0):
+    """Hold estimated USD before dispatch. record() settles in its insert transaction.
+
+    Fixed-price calls use the selected price. Variable calls use conservative
+    allowances. Missing usage, cancellation or ambiguous failure leaves the hold
+    in place for the billing month, including across process restarts.
+    """
+    if not math.isfinite(usd) or usd <= 0:
+        raise ValueError("Invalid spending estimate")
+    key = uuid.uuid4().hex
+    with _conn_rw() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        now = datetime.now(timezone.utc)
+        if usd > _budget(conn, now)["available"][category]:
+            raise BudgetExceeded(f"Monthly {category} budget unavailable for this request.")
+        conn.execute("INSERT INTO spend_holds VALUES (?,?,?,?)",
+                     (key, now.isoformat(), category, usd))
+    token = _active_hold.set(key)
+    try:
+        yield
+    except Exception as exc:
+        # Explicit request rejections are safe to release before a fallback.
+        if getattr(exc, "status_code", None) in (400, 401, 403, 404, 422, 429):
+            with _conn_rw() as conn:
+                conn.execute("DELETE FROM spend_holds WHERE id=?", (key,))
+        raise
+    finally:
+        _active_hold.reset(token)
+
 def _coerce_int(x: Any) -> int:
     try:
         return int(x or 0)
@@ -383,6 +467,8 @@ def record(
                 meta_json,
             ),
         )
+        if _active_hold.get() and _coerce_float(cost) > 0:
+            c.execute("DELETE FROM spend_holds WHERE id=?", (_active_hold.get(),))
     publish_metrics_snapshot()
 
 

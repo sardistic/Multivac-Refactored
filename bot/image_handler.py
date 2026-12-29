@@ -1,3 +1,4 @@
+from services.usage_costs import reserve_spend
 import asyncio
 import base64
 import contextlib
@@ -28,6 +29,7 @@ from services.weather_utils import get_location_details, get_weather_data
 from services.behavior_registry import invoke_provider
 from services.provider_fallback import ProviderFallback
 from services.portrait_history import drafting_model, portrait_prompt, wants_portrait_history
+from services.creative_scene import scene_intent, scene_prompt
 from services.model_preferences import ImageModelChoice
 from bot.image_options import choose_image_config
 from bot.fallback_consent import confirm_provider_fallback
@@ -162,19 +164,23 @@ def _gemini_image_parts(image_urls) -> list:
 async def _openai_edit_image(img_url: str, edit_instruction: str):
     from services.server_effects import visual_prompt
     edit_instruction = visual_prompt(edit_instruction)
-    return await get_openai_client().responses.create(
-        model=OPENAI_CHAT_MODEL,
-        input=[
-            {
-                "role": "user",
-                "content": [
-                    {"type": "input_text", "text": edit_instruction},
-                    {"type": "input_image", "image_url": img_url},
-                ],
-            }
-        ],
-        tools=[{"type": "image_generation", "action": "edit"}],
-    )
+    with reserve_spend("image", 0.50):
+        response = await get_openai_client().responses.create(
+            model=OPENAI_CHAT_MODEL,
+            input=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "input_text", "text": edit_instruction},
+                        {"type": "input_image", "image_url": img_url},
+                    ],
+                }
+            ],
+            tools=[{"type": "image_generation", "action": "edit"}],
+        )
+        from services import usage_costs
+        usage_costs.record_metered(OPENAI_CHAT_MODEL, 0.50, label="image_edit", meta={"pricing_basis": "budget_allowance"})
+        return response
 
 _EXPLANATION_REQUEST_RE = re.compile(
     r"\b(explain|meaning|mean|what should i understand|what am i supposed to understand|"
@@ -471,6 +477,7 @@ async def handle_generate_image_intent(
     stream_ok: bool,
     live_status_with_progress,
     image_urls=None,
+    is_owner=False,
 ):
     guild_id = getattr(getattr(message, "guild", None), "id", None)
     selected = await choose_image_config(message.author.id, message.reply, guild_id=guild_id)
@@ -590,7 +597,16 @@ async def handle_generate_image_intent(
             await status_msg.edit(content="❌ Failed to generate weather widget.")
         return
 
-    if wants_portrait_history(prompt):
+    if is_owner and scene_intent(prompt):
+        prompt, error = await invoke_provider(
+            "scene.prompt", scene_prompt, message, prompt, is_owner=is_owner,
+            model=drafting_model(selected),
+        )
+        if error:
+            await message.reply(error)
+            return
+        ref_msg = None
+    elif wants_portrait_history(prompt):
         prompt, error = await invoke_provider(
             "portrait.prompt", portrait_prompt, message, prompt,
             model=drafting_model(selected),

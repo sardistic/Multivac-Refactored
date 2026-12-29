@@ -1,3 +1,4 @@
+from services.usage_costs import reserve_spend
 import io
 import time
 import logging
@@ -16,6 +17,7 @@ from providers.veo_utils import (
     veo_is_available,
 )
 from services import usage_costs
+from services.creative_scene import scene_intent, scene_prompt
 from services.behavior_registry import invoke_provider
 from services.model_preferences import preference_tier
 from services.progress_cards import build_run_receipt, receipts_enabled, requester_label
@@ -180,7 +182,7 @@ class VideoConfirmationView(discord.ui.View):
         self.stop()
 
 
-async def handle_generate_video_intent(message, prompt: str, user_id, live_status_with_progress, stream_ok: bool, image_urls=None, ref_msg=None):
+async def handle_generate_video_intent(message, prompt: str, user_id, live_status_with_progress, stream_ok: bool, image_urls=None, ref_msg=None, *, is_owner=False):
     image_data = None
     image_filename = None
     image_content_type = None
@@ -189,7 +191,8 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
     # The text the video is actually generated from: user instruction + the
     # replied-to message's content (so "make this a video" animates that post).
     # remix/edit detection below stays on the raw instruction, not this.
-    effective_prompt = _compose_reply_aware_video_prompt(prompt, ref_msg)
+    personalized = is_owner and scene_intent(prompt)
+    effective_prompt = prompt if personalized else _compose_reply_aware_video_prompt(prompt, ref_msg)
 
     lower_prompt = prompt.lower()
     if "remix" in lower_prompt:
@@ -225,6 +228,8 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
         for option in video_options:
             option["default"] = option["value"] == preferred
     cost_msg = _build_video_cost_message(effective_prompt, include_veo=True)
+    if personalized:
+        cost_msg = discord.utils.escape_mentions(cost_msg) + "\nUses server history for fictional characters. Prompt drafting costs extra."
     view = VideoConfirmationView(author_id=user_id, video_options=video_options)
     confirm_msg = await message.reply(cost_msg, view=view)
     await view.wait()
@@ -259,9 +264,18 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
         bool(image_data),
     )
 
-    if not check_veo_limit(str(user_id), limit=2, window_seconds=3600):
+    if not is_owner and not check_veo_limit(str(user_id), limit=2, window_seconds=3600):
         await confirm_msg.edit(content="⏳ You have reached the limit of 2 Veo videos per hour. Please try again later.", view=None)
         return
+
+    if personalized:
+        await confirm_msg.edit(content="Preparing fictional characters from server history…", view=None)
+        effective_prompt, error = await invoke_provider(
+            "scene.prompt", scene_prompt, message, prompt, is_owner=is_owner, seconds=selected_seconds,
+        )
+        if error:
+            await confirm_msg.edit(content=error, view=None)
+            return
 
     try:
         await confirm_msg.edit(content=f"✅ **Queued:** {provider_label} ({selected_seconds}s)", view=None)
@@ -271,24 +285,28 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
     progress_data = {"progress": 0.0, "status": "Queued"}
 
     async def _generate_video_task():
-        content, err = await invoke_provider(
-            "video.veo.generate",
-            generate_veo_video,
-            effective_prompt,
-            model=selected_model,
-            seconds=selected_seconds,
-            image_data=image_data,
-            image_content_type=image_content_type,
-            generate_audio=False,
-            progress_state=progress_data,
-        )
-        if err:
-            return None, f"Veo generation failed: {err}"
-        if not content:
-            return None, "Failed to download Veo video content."
+        try:
+            with reserve_spend("video", estimated_cost):
+                content, err = await invoke_provider(
+                    "video.veo.generate",
+                    generate_veo_video,
+                    effective_prompt,
+                    model=selected_model,
+                    seconds=selected_seconds,
+                    image_data=image_data,
+                    image_content_type=image_content_type,
+                    generate_audio=False,
+                    progress_state=progress_data,
+                )
+                if err:
+                    return None, f"Veo generation failed: {err}"
+                if not content:
+                    return None, "Failed to download Veo video content."
 
-        log_veo_usage(str(user_id), video_id=f"{selected_model}:{selected_seconds}")
-        _record_video_cost(selected_model, selected_seconds)
+                log_veo_usage(str(user_id), video_id=f"{selected_model}:{selected_seconds}")
+                _record_video_cost(selected_model, selected_seconds)
+        except usage_costs.BudgetExceeded:
+            return None, "The monthly video budget cannot cover this clip."
         return io.BytesIO(content), None
 
     duration_estimate = estimate_veo_runtime(selected_model, selected_seconds)

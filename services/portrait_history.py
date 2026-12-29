@@ -1,5 +1,6 @@
 """Opt-in, channel-local context for portrait prompts and renders."""
 
+from services.usage_costs import reserve_spend
 import asyncio
 import json
 import logging
@@ -65,17 +66,18 @@ Return only JSON with one string field "prompt", up to 1200 characters. Use an e
 if no usable themes are supported."""
 
 
-def _gemini_prompt(payload, model):
+def _gemini_prompt(payload, model, instructions=_INSTRUCTIONS):
     from providers.gemini_client import get_gemini_client, types
     from providers.gemini_text import _record_gemini_usage
     # The SDK closes its transport when the owning client is collected.
     client = get_gemini_client()
-    result = client.models.generate_content(
-        model=model, contents=payload,
-        config=types.GenerateContentConfig(system_instruction=_INSTRUCTIONS,
-                                           response_mime_type="application/json"),
-    )
-    _record_gemini_usage(model, result.usage_metadata, label="portrait_prompt")
+    with reserve_spend():
+        result = client.models.generate_content(
+            model=model, contents=payload,
+            config=types.GenerateContentConfig(system_instruction=instructions,
+                                               response_mime_type="application/json"),
+        )
+        _record_gemini_usage(model, result.usage_metadata, label="portrait_prompt")
     return result.text
 
 

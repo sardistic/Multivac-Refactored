@@ -21,6 +21,8 @@ from bot.provider_intents import (
 from bot.video_handler import handle_generate_video_intent
 from services.stock_utils import handle_stock_command
 from services.portrait_history import wants_portrait_history
+from services.creative_scene import scene_intent, scene_prompt, prompt_only
+from services.behavior_registry import invoke_provider
 from services.weather_utils import handle_weather_request
 from services.behavior_registry import dispatch_intent_override, get_runtime_setting
 from services.model_preferences import preference_tier, text_model_for_tier, image_choice
@@ -284,6 +286,15 @@ async def _dispatch_builtin_intent(ctx: DispatchContext) -> bool:
     duration_estimate = get_duration_estimate(ctx.intent)
     message = ctx.message
 
+    if (ctx.is_owner and ctx.intent in {"generate_video", "generate_image"}
+            and scene_intent(ctx.prompt) and prompt_only(ctx.prompt)):
+        draft, error = await invoke_provider(
+            "scene.prompt", scene_prompt, message, ctx.prompt, is_owner=ctx.is_owner,
+            seconds=8 if ctx.intent == "generate_video" else None,
+        )
+        await message.reply(error or draft)
+        return True
+
     if ctx.intent == "get_weather":
         response = await handle_weather_request(
             message,
@@ -332,6 +343,7 @@ async def _dispatch_builtin_intent(ctx: DispatchContext) -> bool:
             return True
         await handle_generate_image_intent(
             message=message,
+            is_owner=ctx.is_owner,
             prompt=ctx.prompt,
             ref_msg=ctx.ref_msg,
             duration_estimate=duration_estimate,
@@ -388,6 +400,7 @@ async def _dispatch_builtin_intent(ctx: DispatchContext) -> bool:
     if ctx.intent == "generate_video":
         await handle_generate_video_intent(
             message=message,
+            is_owner=ctx.is_owner,
             prompt=ctx.prompt,
             user_id=ctx.user_id,
             live_status_with_progress=ctx.live_status_with_progress,

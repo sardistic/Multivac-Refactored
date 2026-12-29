@@ -914,3 +914,42 @@ windows and cross-channel recall. Image requests draft after picker consent
 with the selected provider. Only the resulting prompt goes to the renderer,
 along with any supplied reference images. Missing context or an unusable
 draft stops the render. A request for a prompt returns text directly.
+
+## 2026-12-28 — Share the monthly AI budget across servers and providers
+
+Use the existing usage database and reporting timezone for a $50 monthly
+admission limit. Protect $15 for conversation, classification, tools and
+background work and $21 for image generation and edits. These cover the
+highest recorded monthly totals for each group with room for chat growth.
+Both groups can draw on the remaining $14. Video can also use unspent
+image reserves in the final three calendar days. Existing quotas still apply.
+
+Wrap each paid provider attempt and its usage record in reserve_spend.
+SQLite serializes admission with BEGIN IMMEDIATE. The usage insert and hold
+removal commit together. Unknown outcomes retain their allowance until the
+month changes. Moderators can see holds and available video funds in /usage.
+Use a disposable USAGE_DB_PATH for tests that simulate paid requests.
+
+This controls estimated bot spend. Token output, SDK retries, unreported fees
+and other applications using the same keys can cause invoice differences.
+Provider billing limits must be managed separately. No new video provider
+or xAI integration is part of this decision.
+
+## 2026-12-28 — Owner-directed fictional scenes from server mentions
+
+Use the Discord application's existing bot.is_owner result. Server permissions
+alone grant no override. Mention-based creative requests can cast one to four
+current human members without participant confirmation. Keep personal portrait
+history and ordinary chat recall separate. Render requests still use their
+picker, server policies, shared limits, capacity, and monthly budget. Prompt-only
+requests skip rendering. Owner scene requests skip personal rate checks, and
+owner media generation skips personal media and Veo counters.
+
+Search recent and randomized all-time Elasticsearch candidates within the
+current server's enabled text channels readable by the bot and requester.
+Re-fetch up to 16 candidate messages per subject from Discord and use up to
+10 distinct verified posts. Only a fixed vocabulary of fictional motifs and
+performance cues from these posts reaches the writer. Discard profiles after
+the request. Do not use saved facts, personal profiles or direct messages.
+Successful fact removals set a per-user history cutoff because individual
+facts lack source-message links. Earlier removals lack historical markers.

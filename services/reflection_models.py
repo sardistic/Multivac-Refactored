@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from services.usage_costs import reserve_spend
 import json
 import math
 import os
@@ -205,47 +206,48 @@ class ReflectionModels:
             self.store.record_run(stage, "budget_blocked", model=model)
             raise RuntimeError("reflection daily budget exhausted")
         try:
-            response = await get_openai_client().responses.create(
-                model=model,
-                instructions=instructions,
-                input=payload,
-                max_output_tokens=max_output_tokens,
-                reasoning={"effort": effort},
-                service_tier="flex",
-                store=False,
-                text={
-                    "format": {
-                        "type": "json_schema",
-                        "name": schema_name,
-                        "strict": True,
-                        "schema": schema,
-                    }
-                },
-            )
-            usage = _usage_dict(response)
-            actual_model = str(getattr(response, "model", None) or model)
-            tier = str(getattr(response, "service_tier", None) or "flex").lower()
-            multiplier = 0.5 if tier == "flex" else 1.0
-            priced_cost = usage_costs.estimate_cost(actual_model, usage) * multiplier
-            # An unexpected model alias must never turn a charged call into a
-            # zero-cost budget row. The pre-call reservation is the safe fallback.
-            actual_cost = priced_cost if priced_cost > 0 else estimate
-            self.store.settle_budget(reservation, actual_cost)
-            try:
-                usage_costs.record(
-                    actual_model,
-                    usage,
-                    actual_cost,
-                    label=f"reflection_{stage}",
-                    meta={"reflection_stage": stage, "service_tier": tier},
+            with reserve_spend(usd=estimate):
+                response = await get_openai_client().responses.create(
+                    model=model,
+                    instructions=instructions,
+                    input=payload,
+                    max_output_tokens=max_output_tokens,
+                    reasoning={"effort": effort},
+                    service_tier="flex",
+                    store=False,
+                    text={
+                        "format": {
+                            "type": "json_schema",
+                            "name": schema_name,
+                            "strict": True,
+                            "schema": schema,
+                        }
+                    },
                 )
-            except Exception as exc:
-                # The reflection ledger is the hard gate. A failure in the
-                # secondary global usage report must not release charged spend
-                # or cause an otherwise valid model result to be retried.
-                self.store.record_run(
-                    f"{stage}_accounting", "failed", model=actual_model, detail=str(exc)
-                )
+                usage = _usage_dict(response)
+                actual_model = str(getattr(response, "model", None) or model)
+                tier = str(getattr(response, "service_tier", None) or "flex").lower()
+                multiplier = 0.5 if tier == "flex" else 1.0
+                priced_cost = usage_costs.estimate_cost(actual_model, usage) * multiplier
+                # An unexpected model alias must never turn a charged call into a
+                # zero-cost budget row. The pre-call reservation is the safe fallback.
+                actual_cost = priced_cost if priced_cost > 0 else estimate
+                self.store.settle_budget(reservation, actual_cost)
+                try:
+                    usage_costs.record(
+                        actual_model,
+                        usage,
+                        actual_cost,
+                        label=f"reflection_{stage}",
+                        meta={"reflection_stage": stage, "service_tier": tier},
+                    )
+                except Exception as exc:
+                    # The reflection ledger is the hard gate. A failure in the
+                    # secondary global usage report must not release charged spend
+                    # or cause an otherwise valid model result to be retried.
+                    self.store.record_run(
+                        f"{stage}_accounting", "failed", model=actual_model, detail=str(exc)
+                    )
             parsed = json.loads(_response_text(response))
             if not isinstance(parsed, dict):
                 raise ValueError("structured reflection output was not an object")

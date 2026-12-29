@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from services.usage_costs import reserve_spend
 import asyncio
 import json
 import logging
@@ -245,30 +246,31 @@ async def verify_chat_draft(
         if is_reasoning_model(model):
             payload["reasoning_effort"] = "none" if model.startswith("gpt-6-luna") else "minimal"
 
-        try:
-            response = await get_openai_client().chat.completions.create(
-                **payload,
-                max_completion_tokens=1200,
-            )
-        except Exception as exc:
-            message = str(exc).lower()
-            if "reasoning_effort" in message and "reasoning_effort" in payload:
-                payload.pop("reasoning_effort", None)
+        with reserve_spend(usd=0.05):
+            try:
                 response = await get_openai_client().chat.completions.create(
                     **payload,
                     max_completion_tokens=1200,
                 )
-            elif "max_completion_tokens" in message and (
-                "unsupported" in message or "unknown" in message
-            ):
-                response = await get_openai_client().chat.completions.create(
-                    **payload,
-                    max_tokens=1200,
-                )
-            else:
-                raise
+            except Exception as exc:
+                message = str(exc).lower()
+                if "reasoning_effort" in message and "reasoning_effort" in payload:
+                    payload.pop("reasoning_effort", None)
+                    response = await get_openai_client().chat.completions.create(
+                        **payload,
+                        max_completion_tokens=1200,
+                    )
+                elif "max_completion_tokens" in message and (
+                    "unsupported" in message or "unknown" in message
+                ):
+                    response = await get_openai_client().chat.completions.create(
+                        **payload,
+                        max_tokens=1200,
+                    )
+                else:
+                    raise
 
-        usage_costs.record_response(model, response, label="chat_draft_verify")
+            usage_costs.record_response(model, response, label="chat_draft_verify")
         raw = (response.choices[0].message.content or "").strip()
         verdict = _normalize_verdict(json.loads(raw))
         if audit_input["review_truncated"] and verdict.action == "revise":

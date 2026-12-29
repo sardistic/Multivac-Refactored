@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from services.usage_costs import reserve_spend
 import asyncio
 import base64
 import hashlib
@@ -107,24 +108,27 @@ async def generate_stability_image(image_prompt: str, width: int = 960, height: 
             verbose=True,
             engine="stable-diffusion-v1-5",
         )
-        answers = api.generate(
-            prompt=image_prompt,
-            seed=random.randint(0, 2**32 - 1),
-            steps=50,
-            cfg_scale=11.0,
-            width=width,
-            height=height,
-            samples=1,
-            sampler=generation.SAMPLER_K_EULER_ANCESTRAL,
-        )
-        for resp in answers:
-            for artifact in resp.artifacts:
-                if artifact.type == generation.ARTIFACT_IMAGE:
-                    img = Image.open(io.BytesIO(artifact.binary))
-                    buf = io.BytesIO()
-                    img.save(buf, format="PNG")
-                    buf.seek(0)
-                    return buf
+        with reserve_spend("image", 0.50):
+            answers = api.generate(
+                prompt=image_prompt,
+                seed=random.randint(0, 2**32 - 1),
+                steps=50,
+                cfg_scale=11.0,
+                width=width,
+                height=height,
+                samples=1,
+                sampler=generation.SAMPLER_K_EULER_ANCESTRAL,
+            )
+            for resp in answers:
+                for artifact in resp.artifacts:
+                    if artifact.type == generation.ARTIFACT_IMAGE:
+                        from services import usage_costs
+                        usage_costs.record_metered("stable-diffusion-v1-5", 0.50, label="image_generation", meta={"pricing_basis": "budget_allowance"})
+                        img = Image.open(io.BytesIO(artifact.binary))
+                        buf = io.BytesIO()
+                        img.save(buf, format="PNG")
+                        buf.seek(0)
+                        return buf
     except Exception:
         logger.exception("Error generating Stability image")
     return None
@@ -302,10 +306,13 @@ async def generate_gpt_image(
         b64_image = None
         if partial_callback is not None:
             try:
-                result, b64_image = await _generate_gpt_image_streaming(
-                    prompt, background_type, partial_callback, references=references,
-                    model=model, quality=quality, size=size,
-                )
+                with reserve_spend("image", 0.50):
+                    result, b64_image = await _generate_gpt_image_streaming(
+                        prompt, background_type, partial_callback, references=references,
+                        model=model, quality=quality, size=size,
+                    )
+                    if b64_image:
+                        _record_image_usage(result, label="image_generation", model=model)
             except ImageModerationError:
                 raise
             except Exception as stream_error:
@@ -315,31 +322,31 @@ async def generate_gpt_image(
                 result = None
                 b64_image = None
         if b64_image:
-            _record_image_usage(result, label="image_generation", model=model)
             logger.info(
                 "gpt-image streamed %d bytes (prompt=%.80r)", len(b64_image) * 3 // 4, prompt
             )
             return BytesIO(base64.b64decode(b64_image))
-        if references:
-            result = await get_openai_image_client().images.edit(
-                model=model,
-                image=_reference_streams(references),
-                prompt=prompt,
-                size=size,
-                quality=quality,
-                **_edit_fidelity_options(model),
-            )
-        else:
-            result = await get_openai_image_client().images.generate(
-                model=model,
-                prompt=prompt,
-                size=size,
-                background=background_type,
-                quality=quality,
-                moderation="low",
-                n=1,
-            )
-        _record_image_usage(result, label="image_generation", model=model)
+        with reserve_spend("image", 0.50):
+            if references:
+                result = await get_openai_image_client().images.edit(
+                    model=model,
+                    image=_reference_streams(references),
+                    prompt=prompt,
+                    size=size,
+                    quality=quality,
+                    **_edit_fidelity_options(model),
+                )
+            else:
+                result = await get_openai_image_client().images.generate(
+                    model=model,
+                    prompt=prompt,
+                    size=size,
+                    background=background_type,
+                    quality=quality,
+                    moderation="low",
+                    n=1,
+                )
+            _record_image_usage(result, label="image_generation", model=model)
         b64_image = result.data[0].b64_json if result and result.data else None
         if not b64_image:
             logger.warning("gpt-image returned no image data (prompt=%.80r, result=%r)", prompt, result)
@@ -565,13 +572,14 @@ async def edit_image_with_prompt(image_input: str | list[str], prompt: str) -> O
         from services.server_effects import visual_prompt
         prompt = visual_prompt(prompt)
         base_img = await decode_img(urls[0])
-        result = await get_openai_image_client().images.edit(
-            model=OPENAI_IMAGE_MODEL,
-            image=base_img,
-            prompt=prompt,
-            size="auto",
-        )
-        _record_image_usage(result, label="image_edit")
+        with reserve_spend("image", 0.50):
+            result = await get_openai_image_client().images.edit(
+                model=OPENAI_IMAGE_MODEL,
+                image=base_img,
+                prompt=prompt,
+                size="auto",
+            )
+            _record_image_usage(result, label="image_edit")
         b64_image = result.data[0].b64_json if result and result.data else None
         if not b64_image:
             return None

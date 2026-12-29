@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from services.usage_costs import reserve_spend
 import logging
 import os
 from io import BytesIO
 from typing import Optional
 
 from providers.gemini_client import PILImage, get_gemini_client, types
+from services.image_options import gemini_output_cost
 from services.server_effects import visual_prompt
 
 logger = logging.getLogger("gemini_utils")
@@ -38,8 +40,9 @@ def generate_gemini_image(prompt: str, width: int = 1024, height: int = 1024, *,
                 {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
             ],
         )
-        response = client.models.generate_content(model=model, contents=[prompt], config=config)
-        _record_gemini_image_cost(model, "image_generation", image_size=image_size)
+        with reserve_spend("image", gemini_output_cost(image_size)):
+            response = client.models.generate_content(model=model, contents=[prompt], config=config)
+            _record_gemini_image_cost(model, "image_generation", image_size=image_size)
         if response.parts:
             for part in response.parts:
                 if part.inline_data:
@@ -66,7 +69,6 @@ def _record_gemini_image_cost(model: str, label: str, image_size: str = "2K") ->
     try:
         from services import usage_costs
 
-        from services.image_options import gemini_output_cost
         cost = gemini_output_cost(str(image_size).upper())
         usage_costs.record(model, None, cost, label=label)
     except Exception:
@@ -81,20 +83,22 @@ def edit_gemini_image(image_bytes: BytesIO, prompt: str) -> Optional[BytesIO]:
 
     try:
         input_image = PILImage.open(image_bytes)
-        _record_gemini_image_cost("gemini-3-pro-image", "image_edit")
-        response = client.models.generate_content(
-            model="gemini-3-pro-image",
-            contents=[prompt, input_image],
-            config=types.GenerateContentConfig(
-                response_modalities=["IMAGE"],
-                safety_settings=[
-                    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
-                    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
-                    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
-                    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
-                ],
-            ),
-        )
+
+        with reserve_spend("image", gemini_output_cost("2K")):
+            response = client.models.generate_content(
+                model="gemini-3-pro-image",
+                contents=[prompt, input_image],
+                config=types.GenerateContentConfig(
+                    response_modalities=["IMAGE"],
+                    safety_settings=[
+                        {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
+                        {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
+                        {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
+                        {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
+                    ],
+                ),
+            )
+            _record_gemini_image_cost("gemini-3-pro-image", "image_edit")
         for part in response.parts or []:
             if part.inline_data:
                 return BytesIO(part.inline_data.data)
@@ -123,21 +127,22 @@ def generate_gemini_with_references(prompt: str, reference_images: list[BytesIO]
 
     try:
         pil_images = [PILImage.open(img_bytes) for img_bytes in reference_images]
-        response = client.models.generate_content(
-            model="gemini-3-pro-image",
-            contents=[prompt, *pil_images],
-            config=types.GenerateContentConfig(
-                response_modalities=["IMAGE"],
-                image_config=types.ImageConfig(**image_config),
-                safety_settings=[
-                    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
-                    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
-                    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
-                    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
-                ],
-            ),
-        )
-        _record_gemini_image_cost("gemini-3-pro-image", "image_generation", image_size=image_size or "2K")
+        with reserve_spend("image", gemini_output_cost(image_size or "2K")):
+            response = client.models.generate_content(
+                model="gemini-3-pro-image",
+                contents=[prompt, *pil_images],
+                config=types.GenerateContentConfig(
+                    response_modalities=["IMAGE"],
+                    image_config=types.ImageConfig(**image_config),
+                    safety_settings=[
+                        {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
+                        {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
+                        {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
+                        {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
+                    ],
+                ),
+            )
+            _record_gemini_image_cost("gemini-3-pro-image", "image_generation", image_size=image_size or "2K")
         for part in response.parts or []:
             if part.inline_data:
                 return BytesIO(part.inline_data.data)

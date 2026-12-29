@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from services.usage_costs import reserve_spend
 import base64
 import json
 import logging
@@ -519,27 +520,29 @@ def generate_gemini_text(
                         if status_tracker is not None:
                             status_tracker["text"] = f"Executed: {outcome}\nResult: {output[:50]}..."
 
-            response_stream = client.models.generate_content_stream(
-                model=model,
-                contents=attempt_contents,
-                config=config,
-            )
+            with reserve_spend():
+                response_stream = client.models.generate_content_stream(
+                    model=model,
+                    contents=attempt_contents,
+                    config=config,
+                )
 
-            attempt_usage = None
-            for chunk in response_stream:
-                if getattr(chunk, "usage_metadata", None) is not None:
-                    attempt_usage = chunk.usage_metadata
-                if chunk.candidates:
-                    cand = chunk.candidates[0]
-                    if cand.finish_reason in ["SAFETY", "kFinishReasonSafety"]:
-                        raise GeminiModerationError(
-                            f"Response blocked by safety filters (reason={cand.finish_reason}).",
-                            getattr(cand, "safety_ratings", []),
-                        )
+                attempt_usage = None
+                for chunk in response_stream:
+                    if getattr(chunk, "usage_metadata", None) is not None:
+                        attempt_usage = chunk.usage_metadata
+                    if chunk.candidates:
+                        cand = chunk.candidates[0]
+                        if cand.finish_reason in ["SAFETY", "kFinishReasonSafety"]:
+                            raise GeminiModerationError(
+                                f"Response blocked by safety filters (reason={cand.finish_reason}).",
+                                getattr(cand, "safety_ratings", []),
+                            )
 
-                if not chunk.candidates:
-                    continue
-                _consume_parts(chunk.candidates[0].content.parts)
+                    if not chunk.candidates:
+                        continue
+                    _consume_parts(chunk.candidates[0].content.parts)
+                _record_gemini_usage(model, attempt_usage)
 
             # Execute any tool calls and feed results back to the model for a final answer.
             tool_rounds = 0
@@ -563,17 +566,16 @@ def generate_gemini_text(
                     )
                 attempt_contents.append(types.Content(role="user", parts=response_parts))
                 part_events.append(f"tool_followup:{tool_rounds}")
-                follow = client.models.generate_content(
-                    model=model,
-                    contents=attempt_contents,
-                    config=config,
-                )
-                if getattr(follow, "usage_metadata", None) is not None:
-                    attempt_usage = follow.usage_metadata
+                with reserve_spend():
+                    follow = client.models.generate_content(
+                        model=model,
+                        contents=attempt_contents,
+                        config=config,
+                    )
+                    if getattr(follow, "usage_metadata", None) is not None:
+                        _record_gemini_usage(model, follow.usage_metadata)
                 if follow.candidates and follow.candidates[0].content:
                     _consume_parts(follow.candidates[0].content.parts)
-
-            _record_gemini_usage(model, attempt_usage)
 
             cleaned_text = "".join(final_text).strip() if final_text else None
             recovered_artifacts: List[Tuple[bytes, str]] = []

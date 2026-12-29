@@ -1841,6 +1841,12 @@ async def usage(ctx):
     perms = getattr(ctx.author, "guild_permissions", None)
     is_mod = bool(perms and perms.manage_messages)
     if is_mod:
+        budget = await asyncio.to_thread(usage_costs.monthly_budget)
+        lines.append(
+            f"**Monthly budget** ${budget['remaining']:.2f} left of ${usage_costs.MONTHLY_USD} "
+            f"after ${budget['held']:.2f} in holds. Video can use up to "
+            f"${budget['available']['video']:.2f}."
+        )
         all_break = await asyncio.to_thread(usage_costs.today_breakdown, None, 8)
         lines.extend(_fmt_row(b) for b in all_break)
 
@@ -2165,8 +2171,11 @@ async def _builtin_on_message(message: discord.Message):
         logger.warning("Unable to resolve application owner status", exc_info=True)
         is_app_owner = False
 
+    from services.creative_scene import scene_intent
+    owner_scene = scene_intent(raw_prompt) if is_app_owner and message.guild else None
     request_quota = check_rate_limit(
         "request",
+        skip_personal=bool(owner_scene),
         user_id=str(user_id),
         guild_id=str(message.guild.id) if message.guild else "DM",
     )
@@ -2349,6 +2358,8 @@ async def _builtin_on_message(message: discord.Message):
         logger.warning("get_user_seen failed", exc_info=True)
 
     intent = resolve_keyword_intent(raw_prompt, prompt, has_attachments)
+    if owner_scene and intent in (None, "generate_image", "generate_video"):
+        intent = owner_scene
     if intent is None:
         # Give the classifier the last few real channel turns, including other
         # speakers, so a follow-up can resolve the shared topic without
@@ -2403,6 +2414,7 @@ async def _builtin_on_message(message: discord.Message):
     if intent in {"generate_image", "edit_image", "generate_video"}:
         media_quota = check_rate_limit(
             "image",
+            skip_personal=bool(is_app_owner),
             user_id=str(user_id),
             guild_id=str(message.guild.id) if message.guild else "DM",
         )

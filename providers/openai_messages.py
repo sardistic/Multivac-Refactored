@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from services.usage_costs import reserve_spend
 import json
 import logging
 import os
@@ -35,8 +36,9 @@ from services.tools_registry import (
 
 async def _responses_create(**kwargs):
     """responses.create with usage/cost accounting."""
-    resp = await get_openai_client().responses.create(**kwargs)
-    usage_costs.record_response(kwargs.get("model", ""), resp)
+    with reserve_spend():
+        resp = await get_openai_client().responses.create(**kwargs)
+        usage_costs.record_response(kwargs.get("model", ""), resp)
     return resp
 
 REFUSAL_PATTERNS = [
@@ -313,11 +315,12 @@ async def _create_chat_completion_with_token_fallback(
         kwargs["tool_choice"] = tool_choice
 
     try:
-        resp = await get_openai_client().chat.completions.create(
-            **kwargs,
-            max_completion_tokens=max_tokens,
-        )
-        usage_costs.record_response(model, resp)
+        with reserve_spend():
+            resp = await get_openai_client().chat.completions.create(
+                **kwargs,
+                max_completion_tokens=max_tokens,
+            )
+            usage_costs.record_response(model, resp)
         return resp
     except Exception as e:
         msg = str(e).lower()
@@ -335,19 +338,21 @@ async def _create_chat_completion_with_token_fallback(
                 reasoning_effort=reasoning_effort,
             )
         if "max_completion_tokens" in msg and ("unsupported" in msg or "unknown" in msg):
-            resp = await get_openai_client().chat.completions.create(
-                **kwargs,
-                max_tokens=max_tokens,
-            )
-            usage_costs.record_response(model, resp)
+            with reserve_spend():
+                resp = await get_openai_client().chat.completions.create(
+                    **kwargs,
+                    max_tokens=max_tokens,
+                )
+                usage_costs.record_response(model, resp)
             return resp
         if "reasoning_effort" in msg and "reasoning_effort" in kwargs:
             kwargs.pop("reasoning_effort", None)
-            resp = await get_openai_client().chat.completions.create(
-                **kwargs,
-                max_completion_tokens=max_tokens,
-            )
-            usage_costs.record_response(model, resp)
+            with reserve_spend():
+                resp = await get_openai_client().chat.completions.create(
+                    **kwargs,
+                    max_completion_tokens=max_tokens,
+                )
+                usage_costs.record_response(model, resp)
             return resp
         raise
 
