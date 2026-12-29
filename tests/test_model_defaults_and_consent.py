@@ -182,9 +182,9 @@ class PersonalModelDefaultsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_video_default_preselects_without_starting_a_job(self):
         for tier, expected in (
-            ("economy", "veo|veo-3.1-fast-generate-preview|4"),
-            ("balanced", "veo|veo-3.1-fast-generate-preview|8"),
-            ("quality", "veo|veo-3.1-generate-preview|8"),
+            ("economy", "google|gemini-omni-1.2-flash|5|1"),
+            ("balanced", "google|gemini-omni-1.2-flash|10|1"),
+            ("quality", "fal|kling-v3-pro|10|1"),
         ):
             with self.subTest(tier=tier):
                 model_preferences.set_preferences(7, "video", tier)
@@ -200,12 +200,14 @@ class PersonalModelDefaultsTests(unittest.IsolatedAsyncioTestCase):
 
                 request.reply.side_effect = reply
                 with patch.object(video_handler, "_resolve_video_reference_upload", new=AsyncMock(return_value=None)), patch.object(
-                    video_handler, "veo_is_available", return_value=True
+                    video_handler, "available_providers", return_value={"google", "fal"}
                 ), patch.object(video_handler, "invoke_provider", new_callable=AsyncMock) as provider:
                     await video_handler.handle_generate_video_intent(request, "a cat", 7, status, False)
                 provider.assert_not_awaited()
-        defaults = [option["value"] for option in video_handler.build_video_config_options(True) if option["default"]]
-        self.assertEqual(defaults, ["veo|veo-3.1-generate-preview|8"])
+        options = video_handler.video_options({"google", "fal"})
+        video_handler._set_default(options, "auto")
+        defaults = [option["value"] for option in options if option["default"]]
+        self.assertEqual(defaults, ["google|gemini-omni-1.2-flash|5|1"])
 
 
 class ProviderRetryFlowTests(unittest.IsolatedAsyncioTestCase):

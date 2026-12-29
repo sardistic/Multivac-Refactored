@@ -595,6 +595,8 @@ def _cost_provider(model: str) -> str:
     m = (model or "").lower()
     if m.startswith(("gpt", "o1", "o3", "o4", "sora", "dall-e", "whisper", "tts", "text-embedding", "omni", "chatgpt")):
         return "openai"
+    if m.startswith(("kling-", "ltx-")):
+        return "fal"
     if m.startswith(("gemini", "veo", "imagen", "google")):
         return "google"
     if m.startswith("claude"):
@@ -605,7 +607,7 @@ def _cost_provider(model: str) -> str:
 def _cost_kind(model: str) -> str:
     """What the money bought: conversation, pictures, video, or a metered tool call."""
     m = (model or "").lower()
-    if m.startswith(("veo", "sora")):
+    if m.startswith(("veo", "sora", "gemini-omni", "ltx-", "kling-")):
         return "video"
     if "image" in m or m.startswith(("dall-e", "imagen")):
         return "images"

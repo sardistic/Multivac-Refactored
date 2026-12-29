@@ -100,17 +100,17 @@ class CreativeScenes(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(scene.scene_intent(REQUEST), "generate_video")
         choice = NS(value="cancel", wait=AsyncMock())
-        with (patch.object(video_handler, "veo_is_available", return_value=True),
+        with (patch.object(video_handler, "available_providers", return_value={"fal"}),
               patch.object(video_handler, "VideoConfirmationView", return_value=choice),
               patch.object(video_handler, "check_veo_limit", return_value=False) as quota,
               patch.object(video_handler, "log_veo_usage"),
               patch.object(video_handler, "scene_prompt", return_value=("A duel", None)) as draft,
-              patch.object(video_handler, "generate_veo_video", return_value=(b"video", None)) as render):
+              patch.object(video_handler, "generate_video", return_value=b"video") as render):
             async def run(owner):
                 await video_handler.handle_generate_video_intent(self.message, REQUEST, 33, live, False, is_owner=owner)
             await run(True)
             draft.assert_not_awaited()
-            choice.value = f"veo|{video_handler.DEFAULT_VEO_FAST_MODEL}|6"
+            choice.value = "fal|ltx-2.3-fast|6|1"
             await run(False)
             quota.assert_called_once()
             draft.assert_not_awaited()

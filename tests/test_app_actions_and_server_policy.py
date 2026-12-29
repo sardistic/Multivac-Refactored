@@ -245,21 +245,16 @@ class GuildPolicyTests(unittest.IsolatedAsyncioTestCase):
         usage_costs.set_request_context(guild_id='40',intent='chat')
         self.assertFalse(await confirm_provider_fallback(item,model='Gemini',reason='failed'))
 
-    async def test_video_ceilings_allow_only_matching_veo_tiers(self):
-        from providers.veo_utils import DEFAULT_VEO_MODEL, DEFAULT_VEO_FAST_MODEL
-
-        fast = dict(provider='veo', model=DEFAULT_VEO_FAST_MODEL, seconds=4)
-        server_policy.update_policy(40, workload='video', max_tier='economy')
-        self.assertTrue(server_policy.video_config_allowed(fast, 40))
-        for config in (dict(fast, seconds=6), dict(fast, seconds=8), dict(fast, model=DEFAULT_VEO_MODEL)):
-            self.assertFalse(server_policy.video_config_allowed(config, 40))
-        server_policy.update_policy(40, workload='video', max_tier='balanced')
-        for seconds in (4, 6, 8):
-            self.assertTrue(server_policy.video_config_allowed(dict(fast, seconds=seconds), 40))
-        self.assertFalse(server_policy.video_config_allowed(dict(fast, model=DEFAULT_VEO_MODEL), 40))
-        server_policy.update_policy(40, workload='video', max_tier='quality')
-        self.assertTrue(server_policy.video_config_allowed(dict(fast, model=DEFAULT_VEO_MODEL, seconds=8), 40))
-        for config in (dict(provider='sora', model='sora-2', seconds=4), dict(fast, model='unknown'), dict(fast, seconds=12)):
+    async def test_video_ceilings_use_catalog_prices(self):
+        from providers.video import video_options
+        options = video_options({"google", "fal"})
+        for tier, cap in (("economy", .40), ("balanced", .80), ("quality", 3.20)):
+            server_policy.update_policy(40, workload="video", max_tier=tier)
+            for option in options:
+                self.assertEqual(server_policy.video_config_allowed(dict(option, cost=0), 40),
+                                 option["cost"] <= cap)
+        for config in (dict(provider="veo", model="veo-3.1-generate-preview", seconds=4),
+                       dict(options[0], model="unknown"), dict(options[0], seconds=12)):
             self.assertFalse(server_policy.video_config_allowed(config, 40))
 
     async def test_default_dropdown_cannot_edit_another_account(self):

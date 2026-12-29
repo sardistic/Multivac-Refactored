@@ -86,17 +86,16 @@ def capped(workload, guild_id=None):
 
 
 def video_config_allowed(config, guild_id=None):
-    from providers.veo_utils import DEFAULT_VEO_FAST_MODEL, VEO_MODEL_CONFIGS
-
+    from providers.video import MODELS, video_price
     model = config.get("model")
-    seconds = config.get("seconds")
-    model_config = VEO_MODEL_CONFIGS.get(model, {})
-    if config.get("provider") != "veo" or seconds not in model_config.get("durations", ()):
+    if model not in MODELS or config.get("provider") != MODELS[model][0]:
+        return False
+    try:
+        cost = video_price(model, config.get("seconds"), config.get("audio"))
+    except (ValueError, KeyError):
         return False
     cap = get_policy(guild_id)["ceilings"].get("video")
-    if cap not in {"economy", "balanced"}:
-        return True
-    return model == DEFAULT_VEO_FAST_MODEL and seconds <= (4 if cap == "economy" else 8)
+    return cost <= {"economy": .40, "balanced": .80}.get(cap, 3.20)
 
 
 def image_config_allowed(config, guild_id=None):

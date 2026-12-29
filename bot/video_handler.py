@@ -7,14 +7,8 @@ import re
 import discord
 
 from providers.openai_images import image_input_to_upload
-from providers.veo_utils import (
-    DEFAULT_VEO_MODEL,
-    DEFAULT_VEO_FAST_MODEL,
-    estimate_veo_cost,
-    estimate_veo_runtime,
-    generate_veo_video,
-    get_veo_model_options,
-    veo_is_available,
+from providers.video import (
+    OMNI, PRO, VideoRejected, available_providers, generate_video, video_options,
 )
 from services import usage_costs
 from services.creative_scene import scene_intent, scene_prompt
@@ -47,39 +41,21 @@ def _compose_reply_aware_video_prompt(prompt: str, ref_msg=None) -> str:
     return reply_text
 
 
-def _record_video_cost(model: str, seconds: int) -> None:
-    """Ledger entry for a completed video generation, using the same price
-    table shown to users in the confirmation dropdown."""
-    try:
-        cost = estimate_veo_cost(model, seconds)
-        usage_costs.record(model, None, cost, label="video_generation")
-    except Exception:
-        logger.warning("video usage recording failed", exc_info=True)
+def _record_video_cost(model, seconds, cost, audio):
+    usage_costs.record(model, None, cost, label="video_generation",
+                       meta={"seconds": seconds, "audio": audio})
 
 
-def build_video_config_options(include_veo: bool | None = None):
-    options = []
-    if include_veo is None:
-        include_veo = veo_is_available()
-    if include_veo:
-        for option in get_veo_model_options():
-            options.append(
-                {
-                    **option,
-                    "value": f"veo|{option['model']}|{option['seconds']}",
-                    "label": f"{option['provider_label']} - {option['seconds']}s (${option['cost']:.2f})",
-                    "description": f"{option['provider_label']}, {option['seconds']} seconds",
-                    "default": option["model"] == DEFAULT_VEO_MODEL and option["seconds"] == 8,
-                }
-            )
-    return options
+def build_video_config_options():
+    return video_options(available_providers())
 
 
-def get_video_config_by_value(value: str, include_veo: bool | None = None):
-    for option in build_video_config_options(include_veo=include_veo):
-        if option["value"] == value:
-            return option
-    return None
+def _set_default(options, tier):
+    target = {"economy": .35, "balanced": .70, "quality": 1.68}.get(tier, .35)
+    preferred = PRO if tier == "quality" else OMNI
+    best = min(options, key=lambda o: (abs(o["cost"] - target), o["model"] != preferred, not o["audio"]))
+    for option in options:
+        option["default"] = option is best
 
 
 def _video_progress_summary(provider_label: str, progress_data: dict) -> str:
@@ -88,36 +64,12 @@ def _video_progress_summary(provider_label: str, progress_data: dict) -> str:
     return f"{provider_label}: {status} ({pct}%)"
 
 
-def _build_video_cost_message(prompt: str, include_veo: bool) -> str:
-    lines = [
-        "**Video Generation**",
-        f"Prompt: *{prompt[:100]}...*",
-        "",
-        "⚠️ **Select Configuration:**",
-    ]
-    if include_veo:
-        lines.extend(
-            [
-                "",
-                "Veo estimates (Google 720p pricing; native audio is included):",
-                "• **Veo 3.1**: 4s $1.60 | 6s $2.40 | 8s $3.20",
-                "• **Veo 3.1 Fast**: 4s $0.40 | 6s $0.60 | 8s $0.80",
-            ]
-        )
-    else:
-        lines.extend(
-            [
-                "",
-                "Video generation is currently unavailable. Please try again later.",
-            ]
-        )
-
-    lines.extend(
-        [
-            "",
-            "💖 *Help cover API costs:* <https://ko-fi.com/sardistic/goal?g=32>",
-        ]
-    )
+def _build_video_cost_message(prompt, options):
+    lines = ["**Video generation**", discord.utils.escape_mentions(prompt[:180]),
+             "Select a clip below to confirm. Prices are estimates in USD."]
+    for name in dict.fromkeys(o["provider_label"] for o in options):
+        prices = " · ".join(f"{o['seconds']}s ${o['cost']:.2f}" for o in options if o["provider_label"] == name)
+        lines.append(f"**{name}**  {prices}")
     return "\n".join(lines)
 
 
@@ -196,14 +148,13 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
 
     lower_prompt = prompt.lower()
     if "remix" in lower_prompt:
-        await message.reply("Video remixing and editing are no longer available. You can generate a new video from a prompt or reference image with Veo.")
+        await message.reply("Video remixing and editing are no longer available. You can generate a new video from a prompt or reference image.")
         return
 
-    include_veo = veo_is_available()
-    if not include_veo:
+    video_options = build_video_config_options()
+    if not video_options:
         await message.reply("Video generation is currently unavailable. Please try again later.")
         return
-    video_options = build_video_config_options(include_veo=True)
     from services.server_policy import video_config_allowed
     guild_id = getattr(getattr(message, "guild", None), "id", None)
     video_options = [option for option in video_options if video_config_allowed(option, guild_id)]
@@ -215,19 +166,11 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
         image_data, image_filename, image_content_type = reference_upload
         base_fail_msg = "Image-to-Video failed."
     if not image_data and "edit" in lower_prompt and "video" in lower_prompt:
-        await message.reply("Video editing is no longer available. You can generate a new video from a prompt or reference image with Veo.")
+        await message.reply("Video editing is no longer available. You can generate a new video from a prompt or reference image.")
         return
 
-    tier = preference_tier(user_id, "video")
-    preferred = {
-        "economy": f"veo|{DEFAULT_VEO_FAST_MODEL}|4",
-        "balanced": f"veo|{DEFAULT_VEO_FAST_MODEL}|8",
-        "quality": f"veo|{DEFAULT_VEO_MODEL}|8",
-    }.get(tier)
-    if preferred:
-        for option in video_options:
-            option["default"] = option["value"] == preferred
-    cost_msg = _build_video_cost_message(effective_prompt, include_veo=True)
+    _set_default(video_options, preference_tier(user_id, "video"))
+    cost_msg = _build_video_cost_message(effective_prompt, video_options)
     if personalized:
         cost_msg = discord.utils.escape_mentions(cost_msg) + "\nUses server history for fictional characters. Prompt drafting costs extra."
     view = VideoConfirmationView(author_id=user_id, video_options=video_options)
@@ -242,9 +185,9 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
                 pass
         return
 
-    selected_config = get_video_config_by_value(view.value, include_veo=include_veo)
+    selected_config = next((o for o in video_options if o["value"] == view.value), None)
     if not selected_config:
-        await confirm_msg.edit(content="❌ This video configuration is no longer available. Start a new video request to choose Veo.", view=None)
+        await confirm_msg.edit(content="❌ This video configuration is no longer available. Start a new video request.", view=None)
         return
     if not video_config_allowed(selected_config, guild_id):
         await confirm_msg.edit(content="This configuration exceeds the server's current maximum video tier.", view=None)
@@ -265,7 +208,7 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
     )
 
     if not is_owner and not check_veo_limit(str(user_id), limit=2, window_seconds=3600):
-        await confirm_msg.edit(content="⏳ You have reached the limit of 2 Veo videos per hour. Please try again later.", view=None)
+        await confirm_msg.edit(content="⏳ You have reached the limit of 2 videos per hour. Please try again later.", view=None)
         return
 
     if personalized:
@@ -287,29 +230,31 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
     async def _generate_video_task():
         try:
             with reserve_spend("video", estimated_cost):
-                content, err = await invoke_provider(
-                    "video.veo.generate",
-                    generate_veo_video,
+                content = await invoke_provider(
+                    f"video.{provider}.generate",
+                    generate_video,
                     effective_prompt,
                     model=selected_model,
                     seconds=selected_seconds,
                     image_data=image_data,
                     image_content_type=image_content_type,
-                    generate_audio=False,
+                    generate_audio=selected_config["audio"],
                     progress_state=progress_data,
                 )
-                if err:
-                    return None, f"Veo generation failed: {err}"
                 if not content:
-                    return None, "Failed to download Veo video content."
-
+                    return None, "No video was returned."
+                _record_video_cost(selected_model, selected_seconds, estimated_cost, selected_config["audio"])
                 log_veo_usage(str(user_id), video_id=f"{selected_model}:{selected_seconds}")
-                _record_video_cost(selected_model, selected_seconds)
+        except VideoRejected as exc:
+            return None, f"{provider_label} rejected this request (HTTP {exc.status_code}). The video hold was released."
         except usage_costs.BudgetExceeded:
             return None, "The monthly video budget cannot cover this clip."
+        except Exception as exc:
+            logger.warning("Video request failed for %s (%s)", selected_model, type(exc).__name__)
+            return None, "Video delivery could not be confirmed. No automatic retry was made."
         return io.BytesIO(content), None
 
-    duration_estimate = estimate_veo_runtime(selected_model, selected_seconds)
+    duration_estimate = 45 + 8 * selected_seconds
     started_at = time.monotonic()
     status_msg, result = await live_status_with_progress(
         message,
@@ -330,7 +275,11 @@ async def handle_generate_video_intent(message, prompt: str, user_id, live_statu
                 f"Est. Cost: ${estimated_cost:.2f} | Support: <https://ko-fi.com/sardistic/goal?g=32>\n"
                 f"Prompt: {effective_prompt[:100]}..."
             )
-            filename = "veo_video.mp4"
+            filename = "multivac_video.mp4"
+            max_size = getattr(getattr(message, "guild", None), "filesize_limit", 10 * 1024 * 1024)
+            if file_obj.getbuffer().nbytes > max_size:
+                await status_msg.edit(content="The generated video exceeds this server’s upload limit. Generation was billed.")
+                return
             await status_msg.reply(file=discord.File(file_obj, filename=filename))
             receipt = None
             try:

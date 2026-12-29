@@ -68,28 +68,20 @@ class VideoGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
             ["data:image/png;base64,abc"],
         )
 
-    def test_build_video_config_options_includes_veo_when_available(self):
-        options = video_handler.build_video_config_options(include_veo=True)
-        options_by_value = {option["value"]: option for option in options}
-
-        self.assertTrue(all(option["provider"] == "veo" for option in options))
-        self.assertEqual(len(options), 6)
-        self.assertIsNone(video_handler.get_video_config_by_value("sora|sora-2-pro|8", include_veo=True))
-        self.assertEqual(video_handler.build_video_config_options(include_veo=False), [])
-        self.assertEqual(options_by_value["veo|veo-3.1-generate-preview|6"]["cost"], 2.40)
-        self.assertEqual(options_by_value["veo|veo-3.1-fast-generate-preview|8"]["cost"], 0.80)
-
-    def test_video_cost_message_matches_dropdown_prices(self):
-        message = video_handler._build_video_cost_message("a cinematic sunrise", include_veo=True)
-
-        self.assertNotIn("Sora", message)
-        self.assertIn("Veo 3.1**: 4s $1.60 | 6s $2.40 | 8s $3.20", message)
-        self.assertIn("Veo 3.1 Fast**: 4s $0.40 | 6s $0.60 | 8s $0.80", message)
-        self.assertIn("native audio is included", message)
+    def test_video_config_and_summary(self):
+        with patch.object(video_handler, "available_providers", return_value={"google", "fal"}):
+            options = video_handler.build_video_config_options()
+        self.assertEqual(len(options), 18)
+        self.assertEqual(len({o["value"] for o in options}), 18)
+        summary = video_handler._build_video_cost_message("a cinematic sunrise", options)
+        self.assertNotIn("Veo", summary)
+        self.assertIn("Kling 3 Standard · silent**  5s $0.42", summary)
+        self.assertIn("LTX 2.3 Fast · audio**  6s $0.36", summary)
+        self.assertIn("Gemini Omni 1.2 Flash · audio**  5s $0.35", summary)
 
     async def test_unavailable_video_returns_without_picker_or_provider_work(self):
         message = SimpleNamespace(attachments=[], reply=AsyncMock())
-        with patch.object(video_handler, "veo_is_available", return_value=False), patch.object(
+        with patch.object(video_handler, "available_providers", return_value=set()), patch.object(
             video_handler, "VideoConfirmationView"
         ) as view, patch.object(video_handler, "_resolve_video_reference_upload", new_callable=AsyncMock) as upload, patch.object(
             video_handler, "invoke_provider", new_callable=AsyncMock
@@ -103,7 +95,7 @@ class VideoGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_server_with_no_allowed_video_returns_without_picker(self):
         message = SimpleNamespace(attachments=[], reply=AsyncMock())
-        with patch.object(video_handler, "veo_is_available", return_value=True), patch(
+        with patch.object(video_handler, "available_providers", return_value={"google"}), patch(
             "services.server_policy.video_config_allowed", return_value=False
         ), patch.object(video_handler, "VideoConfirmationView") as view:
             await video_handler.handle_generate_video_intent(message, "a cat", 123, AsyncMock(), False)
@@ -121,7 +113,7 @@ class VideoGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("no longer available", message.reply.await_args.args[0])
 
     async def test_retired_selection_and_changed_server_ceiling_cannot_submit(self):
-        for selection in ("sora|sora-2|4", "veo|veo-3.1-generate-preview|8"):
+        for selection in ("sora|sora-2|4", "google|gemini-omni-1.2-flash|10|1"):
             with self.subTest(selection=selection):
                 class FakeView:
                     def __init__(self, **kwargs):
@@ -132,10 +124,10 @@ class VideoGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
 
                 confirm = SimpleNamespace(edit=AsyncMock())
                 message = SimpleNamespace(attachments=[], reply=AsyncMock(return_value=confirm))
-                # Allow all six choices before the picker, reject after confirmation.
-                with patch.object(video_handler, "veo_is_available", return_value=True), patch.object(
+                # Allow all three choices before the picker, reject after confirmation.
+                with patch.object(video_handler, "available_providers", return_value={"google"}), patch.object(
                     video_handler, "VideoConfirmationView", FakeView
-                ), patch("services.server_policy.video_config_allowed", side_effect=[True] * 6 + [False]), patch.object(
+                ), patch("services.server_policy.video_config_allowed", side_effect=[True] * 3 + [False]), patch.object(
                     video_handler, "invoke_provider", new_callable=AsyncMock
                 ) as provider, patch.object(video_handler, "check_veo_limit") as limit:
                     await video_handler.handle_generate_video_intent(message, "a cat", 123, AsyncMock(), False)
@@ -144,14 +136,14 @@ class VideoGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
                 content = confirm.edit.await_args.kwargs["content"]
                 self.assertIn("no longer available" if selection.startswith("sora") else "maximum video tier", content)
 
-    @patch("bot.video_handler.veo_is_available", return_value=True)
+    @patch("bot.video_handler.available_providers", return_value={"google"})
     @patch("bot.video_handler.check_veo_limit", return_value=True)
     async def test_handle_generate_video_intent_uses_original_message_for_status_handoff(self, _mock_limit, _mock_available):
         class FakeView:
             def __init__(self, author_id, video_options):
                 self.author_id = author_id
                 self.video_options = video_options
-                self.value = "veo|veo-3.1-fast-generate-preview|4"
+                self.value = "google|gemini-omni-1.2-flash|5|1"
 
             async def wait(self):
                 return
@@ -183,20 +175,20 @@ class VideoGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(captured["base_message"], message)
         self.assertIs(captured["existing_status_msg"], confirm_msg)
 
-    @patch("bot.video_handler.generate_veo_video", new_callable=AsyncMock)
+    @patch("bot.video_handler.generate_video", new_callable=AsyncMock)
     @patch("bot.video_handler.log_veo_usage")
     @patch("bot.video_handler.check_veo_limit", return_value=True)
-    async def test_handle_generate_video_intent_routes_selected_veo_option(
+    async def test_handle_generate_video_intent_routes_selected_omni_option(
         self,
         _mock_limit,
         mock_log_usage,
-        mock_generate_veo,
+        mock_generate_video,
     ):
         class FakeView:
             def __init__(self, author_id, video_options):
                 self.author_id = author_id
                 self.video_options = video_options
-                self.value = "veo|veo-3.1-fast-generate-preview|6"
+                self.value = "google|gemini-omni-1.2-flash|10|1"
 
             async def wait(self):
                 return
@@ -207,12 +199,12 @@ class VideoGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
             attachments=[],
             reply=AsyncMock(return_value=confirm_msg),
         )
-        mock_generate_veo.return_value = (b"video-bytes", None)
+        mock_generate_video.return_value = b"video-bytes"
 
         async def fake_live_status_with_progress(base_message, **kwargs):
             return status_msg, await kwargs["coro"]
 
-        with patch("bot.video_handler.veo_is_available", return_value=True), patch("bot.video_handler._record_video_cost") as record:
+        with patch("bot.video_handler.available_providers", return_value={"google"}), patch("bot.video_handler._record_video_cost") as record:
             with patch("bot.video_handler.VideoConfirmationView", FakeView):
                 await video_handler.handle_generate_video_intent(
                     message=message,
@@ -223,12 +215,12 @@ class VideoGenerationFlowTests(unittest.IsolatedAsyncioTestCase):
                     image_urls=["data:image/png;base64,Zm9v"],
                 )
 
-        self.assertEqual(mock_generate_veo.await_args.kwargs["model"], "veo-3.1-fast-generate-preview")
-        self.assertEqual(mock_generate_veo.await_args.kwargs["seconds"], 6)
-        self.assertFalse(mock_generate_veo.await_args.kwargs["generate_audio"])
-        self.assertEqual(mock_generate_veo.await_args.kwargs["image_data"], b"foo")
-        self.assertEqual(mock_generate_veo.await_args.kwargs["image_content_type"], "image/png")
-        record.assert_called_once_with("veo-3.1-fast-generate-preview", 6)
+        self.assertEqual(mock_generate_video.await_args.kwargs["model"], "gemini-omni-1.2-flash")
+        self.assertEqual(mock_generate_video.await_args.kwargs["seconds"], 10)
+        self.assertTrue(mock_generate_video.await_args.kwargs["generate_audio"])
+        self.assertEqual(mock_generate_video.await_args.kwargs["image_data"], b"foo")
+        self.assertEqual(mock_generate_video.await_args.kwargs["image_content_type"], "image/png")
+        record.assert_called_once_with("gemini-omni-1.2-flash", 10, .70, True)
         mock_log_usage.assert_called_once()
         status_msg.reply.assert_awaited()
 

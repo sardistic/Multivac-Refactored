@@ -953,3 +953,18 @@ performance cues from these posts reaches the writer. Discard profiles after
 the request. Do not use saved facts, personal profiles or direct messages.
 Successful fact removals set a per-user history cutoff because individual
 facts lack source-message links. Earlier removals lack historical markers.
+
+## 2026-12-28 — Replace retired Veo previews in the Discord picker
+
+Use Gemini Omni 1.2 Flash via the Interactions API and Kling 3 Standard,
+Kling 3 Pro and LTX 2.3 Fast via the fal queue. Only configured providers
+appear. Keep the existing requester-only confirmation, shared historical
+video counter, owner scenes and monthly reservations. Use one catalogue for
+picker prices, estimated charges and the server's Economy, Balanced and
+Quality ceilings of $0.40, $0.80 and $3.20 per clip. Estimates use published
+mode-specific rates. Omni input costs and actual provider invoices may differ.
+
+No automatic resubmission or provider substitution. Explicit submission
+rejections release the video reservation. Ambiguous outcomes retain it.
+Queue authorization stays on the fal queue host. Discord receives the video
+file subject to server upload limits. Keep API keys in the bot environment.
